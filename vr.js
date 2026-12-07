@@ -119,15 +119,25 @@
       this.textures = {};
       this.ready = { day: false, blue: false, night: false };
 
-      this.yaw = -38;       // deg: hero angle showing pavilion + Star Trace + mountain horizon
-      this.pitch = 7;       // deg: slight lift showing starlight canopy & sky dome
-      this.fov = 76;        // deg vertical FOV
+      this.yaw = -45;
+      this.pitch = -1;
+      this.fov = 104;
       this.wDay = 0;
       this.wBlue = 1;
       this.wNight = 0;
       this.nightVision = 0;
+      this.viewW = 390;
+      this.viewH = 844;
+      this._needsResize = true;
 
       this._initGL();
+      this.invalidateSize();
+      window.addEventListener('resize', () => this.invalidateSize());
+      window.addEventListener('orientationchange', () => setTimeout(() => this.invalidateSize(), 120));
+    }
+
+    invalidateSize() {
+      this._needsResize = true;
     }
 
     _initGL() {
@@ -211,9 +221,13 @@
     }
 
     resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (!this._needsResize) return;
       const rect = this.canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
+      this.viewW = rect.width;
+      this.viewH = rect.height;
+      // Cap WebGL shader pixel ratio at 1.75x for locked 60fps on 3x iPhones & WeChat WKWebView
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
       const w = Math.round(rect.width * dpr);
       const h = Math.round(rect.height * dpr);
       if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -221,6 +235,7 @@
         this.canvas.height = h;
       }
       if (this.gl) this.gl.viewport(0, 0, w, h);
+      this._needsResize = false;
     }
 
     getCameraBasis() {
@@ -231,11 +246,10 @@
       const F = [sy * cp, sp, cy * cp];
       const R = [cy, 0, -sy];
       const U = [-sy * sp, cp, -cy * sp];
-      const rect = this.canvas.getBoundingClientRect();
-      const aspect = rect.width && rect.height ? rect.width / rect.height : 9 / 16;
+      const aspect = this.viewW && this.viewH ? this.viewW / this.viewH : 9 / 16;
       const tanHalfY = Math.tan((this.fov * Math.PI / 180) * 0.5);
       const tanHalfX = tanHalfY * aspect;
-      return { F, R, U, tanHalfX, tanHalfY, width: rect.width, height: rect.height };
+      return { F, R, U, tanHalfX, tanHalfY, width: this.viewW, height: this.viewH };
     }
 
     project(targetYawDeg, targetPitchDeg, basis) {

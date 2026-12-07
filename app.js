@@ -68,12 +68,13 @@
     blackout: false,
     nightVision: false,
     gyroOn: false,
+    gyroHasData: false,
+    gyroTouchOffsetYaw: 0,
+    gyroTouchOffsetPitch: 0,
     autoOrbit: true,
     interacted: false,
     yaw: HERO_YAW,
     pitch: HERO_PITCH,
-    targetYaw: HERO_YAW,
-    targetPitch: HERO_PITCH,
     velYaw: 0,
     velPitch: 0,
     fov: HERO_FOV,
@@ -131,8 +132,8 @@
   function dismissHint() {
     if (!state.interacted) {
       state.interacted = true;
-      const hint = document.getElementById('vr-hint');
-      if (hint) hint.classList.add('fade-out');
+      const wrap = document.getElementById('vr-hint-wrap');
+      if (wrap) wrap.classList.add('fade-out');
     }
   }
 
@@ -201,33 +202,61 @@
     });
   }
 
+  // ==================== CACHED SKY TRIG & OVERLAY GEOMETRY (ZERO 60FPS LAYOUT THRASHING) ====================
+  let cachedSkyMin = -1;
+  let cachedSkyStars = [];
+  let cachedSkyConsts = [];
+  let overlayW = 390, overlayH = 844, overlayDpr = 2, overlayNeedsResize = true;
+  let lastCompassText = '';
+  let compassEl = null;
+
+  function ensureSkyCache() {
+    if (cachedSkyMin === state.minutes) return;
+    cachedSkyMin = state.minutes;
+    const dt = getActiveDate();
+    cachedSkyStars = SE.sky(dt).filter((s) => s.alt > 14);
+    cachedSkyConsts = SE.constellations.map((c) =>
+      c.pts.map(([ra, dec]) => SE.toHorizontal(ra, dec, dt))
+    );
+  }
+
+  function invalidateOverlaySize() {
+    overlayNeedsResize = true;
+  }
+
   // ==================== 3D SPHERICAL OVERLAY (REAL 40.88°N STARS + HOTSPOTS + METEORS) ====================
   function drawVROverlay(nowSec) {
     const cvs = document.getElementById('vr-overlay-canvas');
     if (!cvs || !vr) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = cvs.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const cw = Math.round(rect.width * dpr);
-    const ch = Math.round(rect.height * dpr);
-    if (cvs.width !== cw || cvs.height !== ch) {
-      cvs.width = cw; cvs.height = ch;
+    if (overlayNeedsResize) {
+      overlayDpr = Math.min(window.devicePixelRatio || 1, 2);
+      overlayW = vr.viewW || cvs.clientWidth || 390;
+      overlayH = vr.viewH || cvs.clientHeight || 844;
+      const cw = Math.round(overlayW * overlayDpr);
+      const ch = Math.round(overlayH * overlayDpr);
+      if (cvs.width !== cw || cvs.height !== ch) { cvs.width = cw; cvs.height = ch; }
+      overlayNeedsResize = false;
     }
 
     const ctx = cvs.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
+    ctx.clearRect(0, 0, overlayW, overlayH);
 
     const basis = vr.getCameraBasis();
-    const dt = getActiveDate();
     const isNV = state.nightVision;
     const skyVisibility = SE.clamp(state.curWNight * 1.15 + state.curWBlue * 0.52, 0, 1);
     vrHitTargets = [];
+    ensureSkyCache();
 
-    // Update live top azimuth compass text
-    const compassAz = SE.wrap(vr.yaw);
-    const pitchStr = `${vr.pitch >= 0 ? '+' : ''}${Math.round(vr.pitch)}°`;
-    document.getElementById('compass-readout').textContent = `${SE.direction(compassAz)} ${Math.round(compassAz)}° · 仰角 ${pitchStr}`;
+    // Update top azimuth compass text ONLY when integer degree changes (zero 60fps DOM churn)
+    const compassAz = Math.round(SE.wrap(vr.yaw));
+    const compassPitch = Math.round(vr.pitch);
+    const compassTxt = `${SE.direction(compassAz)} ${compassAz}° · 仰角 ${compassPitch >= 0 ? '+' : ''}${compassPitch}°`;
+    if (compassTxt !== lastCompassText) {
+      lastCompassText = compassTxt;
+      if (!compassEl) compassEl = document.getElementById('compass-readout');
+      if (compassEl) compassEl.textContent = compassTxt;
+    }
 
     // 1. Real 40.88°N Constellation Lines projected onto 3D VR Sky Dome!
     if (skyVisibility > 0.18) {
@@ -236,11 +265,10 @@
         ? `rgba(236, 134, 96, ${0.26 * skyVisibility})`
         : `rgba(232, 190, 116, ${0.24 * skyVisibility})`;
       ctx.lineWidth = 1.05;
-      SE.constellations.forEach((c) => {
+      cachedSkyConsts.forEach((pts) => {
         ctx.beginPath();
         let open = false;
-        c.pts.forEach(([ra, dec]) => {
-          const h = SE.toHorizontal(ra, dec, dt);
+        pts.forEach((h) => {
           if (h.alt > 12) {
             const p = vr.project(h.az, h.alt, basis);
             if (p && p.inView) {
@@ -254,9 +282,8 @@
       ctx.restore();
 
       // 2. Real Bright Stars projected in 3D Sky!
-      const visibleStars = SE.sky(dt).filter((s) => s.alt > 14);
       const placedLabels = [];
-      visibleStars.forEach((s) => {
+      cachedSkyStars.forEach((s) => {
         const p = vr.project(s.az, s.alt, basis);
         if (!p || !p.inView) return;
         const isSel = s.id === state.selectedStarId;
@@ -283,9 +310,9 @@
           ctx.font = `${isSel ? 600 : 500} 10.5px "PingFang SC", sans-serif`;
           const tw = ctx.measureText(s.name).width;
           let lx = p.x + 11, ly = p.y + 3.5;
-          if (lx + tw > rect.width - 14) lx = p.x - tw - 11;
+          if (lx + tw > overlayW - 14) lx = p.x - tw - 11;
           const collides = placedLabels.some((b) => lx < b.x + b.w + 8 && lx + tw + 8 > b.x && Math.abs(ly - b.y) < 16);
-          if (!collides && p.y > 102 && p.y < rect.height - 155) {
+          if (!collides && p.y > 102 && p.y < overlayH - 155) {
             placedLabels.push({ x: lx, y: ly, w: tw });
             ctx.save();
             ctx.shadowColor = 'rgba(0,0,0,0.92)';
@@ -336,7 +363,7 @@
 
     LANDMARKS.forEach((lm, idx) => {
       const p = vr.project(lm.yaw, lm.pitch, basis);
-      if (!p || !p.inView || p.y < 110 || p.y > rect.height - 155) return;
+      if (!p || !p.inView || p.y < 110 || p.y > overlayH - 155) return;
       vrHitTargets.push({ type: 'landmark', data: lm, x: p.x, y: p.y, r: 30 });
       const centerDist = Math.hypot(p.ndcX, p.ndcY);
       projectedLandmarks.push({ lm, p, idx, centerDist });
@@ -360,7 +387,6 @@
       ctx.fillStyle = isNV ? `rgba(255,210,188,${pinAlpha})` : `rgba(255,245,216,${pinAlpha})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2); ctx.fill();
 
-      // Delicate floating spatial tag on the nearest landmark (hidden in blackout so pure sky shines)
       if (!state.blackout && lm.id === nearestLandmark && centerDist < 0.72) {
         const tagAlpha = SE.clamp(1 - (centerDist - 0.35) / 0.37, 0.25, 0.94);
         const label = `${lm.title} ›`;
@@ -368,7 +394,7 @@
         const tw = ctx.measureText(label).width;
         const padX = 9, boxH = 22, boxW = tw + padX * 2;
         let bx = p.x + 15;
-        if (bx + boxW > rect.width - 12) bx = p.x - boxW - 15;
+        if (bx + boxW > overlayW - 12) bx = p.x - boxW - 15;
         const by = p.y - boxH / 2;
 
         ctx.globalAlpha = tagAlpha;
@@ -414,6 +440,123 @@
     document.getElementById('focus-card').hidden = true;
   }
 
+  // ==================== 3D ROTATION-MATRIX GYROSCOPE ENGINE (ZERO GIMBAL LOCK, ZERO COMPASS JITTER) ====================
+  const RAD = Math.PI / 180;
+  const gyro = {
+    rawVec: null,
+    smoothVec: null,
+    pendingSpikeVec: null,
+    lastEventMs: 0,
+    lastValidAz: 0,
+    curPitch: 0,
+    compassHeading: null,
+    calibrated: false,
+    refAz: 0,
+    refPitch: 0,
+    baseYaw: HERO_YAW,
+    basePitch: HERO_PITCH,
+    autoPending: false
+  };
+
+  function deviceToLookVec(alphaDeg, betaDeg, gammaDeg) {
+    const a = alphaDeg * RAD, b = betaDeg * RAD, g = gammaDeg * RAD;
+    const cA = Math.cos(a), sA = Math.sin(a);
+    const cB = Math.cos(b), sB = Math.sin(b);
+    const cG = Math.cos(g), sG = Math.sin(g);
+    const E = -cA * sG - sA * cG * sB;
+    const N = -sA * sG + cA * cG * sB;
+    const U = -cG * cB;
+    const len = Math.hypot(E, N, U) || 1;
+    return [E / len, N / len, U / len];
+  }
+
+  function recalibrateGyroTo(yawDeg, pitchDeg) {
+    gyro.baseYaw = yawDeg;
+    gyro.basePitch = pitchDeg;
+    gyro.refAz = gyro.lastValidAz;
+    gyro.refPitch = SE.clamp(gyro.curPitch, -75, 45);
+    state.gyroTouchOffsetYaw = 0;
+    state.gyroTouchOffsetPitch = 0;
+    gyro.calibrated = Boolean(gyro.smoothVec);
+  }
+
+  function updateGyroUI() {
+    const btn = document.getElementById('btn-vr-gyro');
+    const lbl = document.getElementById('gyro-label');
+    if (btn) {
+      btn.classList.toggle('active', state.gyroOn);
+      btn.setAttribute('aria-pressed', String(state.gyroOn));
+    }
+    if (lbl) lbl.textContent = state.gyroOn ? '陀螺仪开' : '陀螺仪';
+  }
+
+  function stepGyroFilter(dtSec) {
+    if (!gyro.rawVec) return;
+    const [rE, rN, rU] = gyro.rawVec;
+    if (!gyro.smoothVec) {
+      gyro.smoothVec = [rE, rN, rU];
+      gyro.lastValidAz = Math.atan2(rE, rN) * (180 / Math.PI);
+      gyro.curPitch = Math.asin(SE.clamp(rU, -1, 1)) * (180 / Math.PI);
+      return;
+    }
+    const [sE, sN, sU] = gyro.smoothVec;
+    const dot = SE.clamp(rE * sE + rN * sN + rU * sU, -1, 1);
+    const angDeg = Math.acos(dot) * (180 / Math.PI);
+    // Display-locked One-Euro-style adaptive filter: rock-solid anti-tremor when steady, zero lag on real turns
+    const rate = angDeg < 0.25 ? 5.5 : angDeg < 3.0 ? 5.5 + ((angDeg - 0.25) / 2.75) * 12.5 : 20.0;
+    const k = 1 - Math.exp(-dtSec * rate);
+    let nE = sE + (rE - sE) * k;
+    let nN = sN + (rN - sN) * k;
+    let nU = sU + (rU - sU) * k;
+    const len = Math.hypot(nE, nN, nU) || 1;
+    nE /= len; nN /= len; nU /= len;
+    gyro.smoothVec = [nE, nN, nU];
+    gyro.curPitch = Math.asin(SE.clamp(nU, -1, 1)) * (180 / Math.PI);
+    // Avoid zenith/nadir azimuth singularity
+    if (Math.hypot(nE, nN) > 0.16) {
+      gyro.lastValidAz = Math.atan2(nE, nN) * (180 / Math.PI);
+    }
+  }
+
+  async function toggleGyroscope(forceOn) {
+    const wantOn = typeof forceOn === 'boolean' ? forceOn : !state.gyroOn;
+    state.autoOrbit = false;
+    animTarget = null;
+    gyro.autoPending = false;
+
+    if (wantOn) {
+      if (typeof DeviceOrientationEvent === 'undefined') {
+        toast('当前设备不支持陀螺仪，可直接划屏 360° 环顾');
+        return false;
+      }
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') {
+            toast('未授予陀螺仪权限，可继续手指划屏环顾');
+            return false;
+          }
+        } catch (_) {
+          toast('请轻点右上角「陀螺仪」授权，或直接划屏环顾');
+          return false;
+        }
+      }
+      state.gyroOn = true;
+      gyro.calibrated = false;
+      recalibrateGyroTo(state.yaw, state.pitch);
+      updateGyroUI();
+      dismissHint();
+      toast('360° 陀螺仪已开启 · 转动手机环顾（右上可随时关闭）');
+      return true;
+    } else {
+      state.gyroOn = false;
+      gyro.calibrated = false;
+      updateGyroUI();
+      toast('已关闭陀螺仪 · 切回手指 360° 划屏');
+      return false;
+    }
+  }
+
   // ==================== VR CAMERA INTERACTION (TOUCH DRAG + PINCH ZOOM + GYRO + HIT TEST) ====================
   function bindVRInteractions() {
     const cvs = document.getElementById('vr-canvas');
@@ -428,6 +571,7 @@
       if (state.sheet !== 'vr') return;
       dismissHint();
       state.autoOrbit = false;
+      animTarget = null;
       if (ev.touches && ev.touches.length === 2) {
         pinchDist = Math.hypot(
           ev.touches[0].clientX - ev.touches[1].clientX,
@@ -461,10 +605,18 @@
       const dy = pt.clientY - lastY;
       if (Math.hypot(dx, dy) > 3) moved = true;
       const sens = state.fov / 340;
-      state.yaw -= dx * sens;
-      state.pitch = SE.clamp(state.pitch + dy * sens * 0.85, -36, 78);
-      state.velYaw = -dx * sens;
-      state.velPitch = dy * sens * 0.85;
+      const dYaw = -dx * sens;
+      const dPitch = dy * sens * 0.85;
+      if (state.gyroOn && gyro.calibrated) {
+        // Touch drag seamlessly adds offset on top of live Gyroscope without fighting!
+        state.gyroTouchOffsetYaw += dYaw;
+        state.gyroTouchOffsetPitch = SE.clamp(state.gyroTouchOffsetPitch + dPitch, -45, 45);
+      } else {
+        state.yaw += dYaw;
+        state.pitch = SE.clamp(state.pitch + dPitch, -36, 78);
+      }
+      state.velYaw = dYaw;
+      state.velPitch = dPitch;
       lastX = pt.clientX;
       lastY = pt.clientY;
     };
@@ -478,7 +630,7 @@
         const pt = ev.changedTouches ? ev.changedTouches[0] : ev;
         const cx = pt.clientX - rect.left;
         const cy = pt.clientY - rect.top;
-        let hit = null, bestD = 34;
+        let hit = null, bestD = 36;
         vrHitTargets.forEach((t) => {
           const d = Math.hypot(t.x - cx, t.y - cy);
           if (d < bestD) { bestD = d; hit = t; }
@@ -504,45 +656,63 @@
       state.fov = SE.clamp(state.fov + e.deltaY * 0.04, 58, 116);
     }, { passive: false });
 
-    // Gyroscope real mobile VR handler
-    let gyroBaseAlpha = null;
+    // Single unified pure-IMU orientation listener (zero duplicate listeners, spike-guarded, filtered at display refresh rate)
     window.addEventListener('deviceorientation', (ev) => {
-      if (!state.gyroOn) return;
-      if (ev.alpha == null || ev.beta == null) return;
-      const heading = ev.webkitCompassHeading != null ? ev.webkitCompassHeading : (360 - ev.alpha);
-      if (gyroBaseAlpha == null) gyroBaseAlpha = heading - state.yaw;
-      const desiredYaw = heading - gyroBaseAlpha;
-      const desiredPitch = SE.clamp(ev.beta - 78, -32, 76);
-      state.yaw += SE.angleDelta(desiredYaw, state.yaw) * 0.18;
-      state.pitch += (desiredPitch - state.pitch) * 0.18;
-    });
+      if (ev.alpha == null || ev.beta == null || ev.gamma == null) return;
+      if (ev.alpha === 0 && ev.beta === 0 && ev.gamma === 0) return;
 
-    document.getElementById('btn-vr-gyro').addEventListener('click', async (e) => {
-      dismissHint();
-      state.autoOrbit = false;
-      gyroBaseAlpha = null;
-      if (!state.gyroOn) {
-        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-          try {
-            const perm = await DeviceOrientationEvent.requestPermission();
-            if (perm !== 'granted') {
-              toast('未授予陀螺仪权限，可继续手指 360° 划屏环顾');
-              return;
-            }
-          } catch (_) {
-            toast('当前浏览器不支持陀螺仪，可直接划屏环顾');
+      const heading = ev.webkitCompassHeading ?? (360 - ev.alpha);
+      if (heading != null && !Number.isNaN(heading)) gyro.compassHeading = SE.wrap(heading);
+
+      const now = performance.now();
+      const [E, N, U] = deviceToLookVec(ev.alpha, ev.beta, ev.gamma);
+
+      // Single-sample spike rejection (>52° instantaneous jump within 85ms requires a confirming second frame)
+      if (gyro.rawVec && (now - gyro.lastEventMs) < 85) {
+        const dot = E * gyro.rawVec[0] + N * gyro.rawVec[1] + U * gyro.rawVec[2];
+        if (dot < 0.615) {
+          if (!gyro.pendingSpikeVec) {
+            gyro.pendingSpikeVec = [E, N, U];
             return;
           }
         }
+      }
+      gyro.pendingSpikeVec = null;
+      gyro.rawVec = [E, N, U];
+      gyro.lastEventMs = now;
+      state.gyroHasData = true;
+
+      if (!gyro.smoothVec) {
+        gyro.smoothVec = [E, N, U];
+        gyro.lastValidAz = Math.atan2(E, N) * (180 / Math.PI);
+        gyro.curPitch = Math.asin(SE.clamp(U, -1, 1)) * (180 / Math.PI);
+      }
+
+      // Auto-activate gyroscope cleanly on Android & already-permitted mobile sessions
+      if (gyro.autoPending && !state.gyroOn) {
+        gyro.autoPending = false;
         state.gyroOn = true;
-        e.currentTarget.classList.add('active');
-        document.getElementById('gyro-label').textContent = 'VR已开';
-        toast('已开启手机陀螺仪 VR · 举起手机环顾 791m 观星台');
+        state.autoOrbit = false;
+        recalibrateGyroTo(state.yaw, state.pitch);
+        updateGyroUI();
+        const hintBtn = document.getElementById('vr-hint');
+        const hintTxt = document.getElementById('vr-hint-text');
+        const hintSub = document.getElementById('vr-hint-sub');
+        if (hintBtn) hintBtn.classList.add('is-passive');
+        if (hintTxt) hintTxt.textContent = '360° 陀螺仪已自动开启 · 举起手机环顾';
+        if (hintSub) hintSub.textContent = '也可同时划屏 · 点右上角「陀螺仪开」随时可关';
+        setTimeout(dismissHint, 4500);
+      } else if (state.gyroOn && !gyro.calibrated) {
+        recalibrateGyroTo(state.yaw, state.pitch);
+      }
+    });
+
+    document.getElementById('btn-vr-gyro').addEventListener('click', () => toggleGyroscope());
+    document.getElementById('vr-hint').addEventListener('click', () => {
+      if (!state.gyroOn && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        toggleGyroscope(true);
       } else {
-        state.gyroOn = false;
-        e.currentTarget.classList.remove('active');
-        document.getElementById('gyro-label').textContent = '陀螺仪';
-        toast('已切回手指划屏 360° 环顾');
+        dismissHint();
       }
     });
   }
@@ -555,11 +725,32 @@
   }
 
   function startRenderLoop() {
-    let lastTs = performance.now();
+    let lastTs = null;
+    let frameCount = 0;
     const tick = (nowMs) => {
-      const dtSec = Math.min(0.05, (nowMs - lastTs) / 1000);
+      if (lastTs === null) lastTs = nowMs;
+      const dtSec = SE.clamp((nowMs - lastTs) / 1000, 0.001, 0.05);
       lastTs = nowMs;
       const nowSec = nowMs / 1000;
+      frameCount++;
+
+      // When a bottom sheet covers most of the VR view, render VR background every 3rd frame (20fps) to keep 60fps silky in sheets
+      if (state.sheet !== 'vr') {
+        if (state.sheet === 'dome' && state.compassOn && gyro.compassHeading != null) {
+          const dRot = SE.angleDelta(gyro.compassHeading, state.domeRotation);
+          if (Math.abs(dRot) > 0.25) {
+            state.domeRotation = SE.wrap(state.domeRotation + dRot * (1 - Math.exp(-dtSec * 12)));
+            renderDomeView();
+          }
+        }
+        if (frameCount % 3 !== 0) {
+          requestAnimationFrame(tick);
+          return;
+        }
+      }
+
+      // Step 3D gyroscope filter locked to display refresh rate (60/120Hz)
+      if (gyro.rawVec) stepGyroFilter(dtSec);
 
       // Asymmetric dark-adaptation lighting curve: lamps dim crisply, Milky Way blooms smoothly
       const tw = computeTargetWeights();
@@ -572,9 +763,16 @@
       state.curWNight += (tw.night - state.curWNight) * kNight;
       state.curNV     += ((state.nightVision ? 1 : 0) - state.curNV) * kNV;
 
-      // Camera kinematics: silky fly-to OR gentle auto-orbit OR native-feel inertia coast
+      // Camera kinematics: fly-to OR 3D-matrix Gyroscope (+ seamless touch offset) OR auto-orbit OR inertia coast
+      if (animTarget && animTarget.entrance && state.gyroOn && gyro.calibrated) {
+        const userMoved = Math.hypot(SE.angleDelta(gyro.lastValidAz, gyro.refAz), gyro.curPitch - gyro.refPitch);
+        if (userMoved > 2.5) {
+          animTarget = null;
+          recalibrateGyroTo(state.yaw, state.pitch);
+        }
+      }
       if (animTarget) {
-        const speed = animTarget.slow ? 3.2 : 6.4;
+        const speed = animTarget.slow ? 4.2 : 6.8;
         const f = 1 - Math.exp(-dtSec * speed);
         const dy = SE.angleDelta(animTarget.yaw, state.yaw);
         const dp = animTarget.pitch - state.pitch;
@@ -585,20 +783,36 @@
         if (Math.abs(dy) < 0.14 && Math.abs(dp) < 0.14 && Math.abs(df) < 0.14) {
           const resume = Boolean(animTarget.resumeOrbit);
           animTarget = null;
-          if (resume && !state.interacted) state.autoOrbit = true;
+          if (state.gyroOn) recalibrateGyroTo(state.yaw, state.pitch);
+          else if (resume && !state.interacted) state.autoOrbit = true;
         }
-      } else if (state.autoOrbit && !state.gyroOn && state.sheet === 'vr') {
-        state.yaw += dtSec * 1.85;
-      } else if (!state.gyroOn) {
+      } else if (state.gyroOn && gyro.calibrated) {
+        // Silky inertia on touch offset even while Gyroscope is live
         if (Math.abs(state.velYaw) > 0.015 || Math.abs(state.velPitch) > 0.015) {
-          state.velYaw = SE.clamp(state.velYaw, -6.5, 6.5);
-          state.velPitch = SE.clamp(state.velPitch, -4.5, 4.5);
-          state.yaw += state.velYaw;
-          state.pitch = SE.clamp(state.pitch + state.velPitch, -36, 78);
-          state.velYaw *= 0.94;
-          state.velPitch *= 0.91;
+          state.gyroTouchOffsetYaw += SE.clamp(state.velYaw, -5, 5);
+          state.gyroTouchOffsetPitch = SE.clamp(state.gyroTouchOffsetPitch + SE.clamp(state.velPitch, -3.5, 3.5), -45, 45);
+          state.velYaw *= 0.92;
+          state.velPitch *= 0.90;
         }
+        const deltaAz = SE.angleDelta(gyro.lastValidAz, gyro.refAz);
+        const targetYaw = gyro.baseYaw + deltaAz + state.gyroTouchOffsetYaw;
+        const targetPitch = SE.clamp(gyro.basePitch + (gyro.curPitch - gyro.refPitch) * 1.15 + state.gyroTouchOffsetPitch, -36, 78);
+        const gf = 1 - Math.exp(-dtSec * 24);
+        state.yaw += SE.angleDelta(targetYaw, state.yaw) * gf;
+        state.pitch += (targetPitch - state.pitch) * gf;
+      } else if (state.autoOrbit && state.sheet === 'vr') {
+        state.yaw += dtSec * 1.85;
+      } else if (Math.abs(state.velYaw) > 0.015 || Math.abs(state.velPitch) > 0.015) {
+        state.velYaw = SE.clamp(state.velYaw, -6.5, 6.5);
+        state.velPitch = SE.clamp(state.velPitch, -4.5, 4.5);
+        state.yaw += state.velYaw;
+        state.pitch = SE.clamp(state.pitch + state.velPitch, -36, 78);
+        state.velYaw *= 0.94;
+        state.velPitch *= 0.91;
       }
+
+      state.pitch = SE.clamp(state.pitch, -36, 78);
+      state.fov = SE.clamp(state.fov, 58, 116);
 
       if (vr) {
         vr.yaw = state.yaw;
@@ -1146,13 +1360,52 @@
     preloadFilmPhotos();
     renderGauge();
     drawStageStars();
-    window.addEventListener('resize', drawStageStars);
+    const handleViewportResize = () => {
+      drawStageStars();
+      invalidateOverlaySize();
+      if (vr) vr.invalidateSize();
+    };
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
 
     bindVRInteractions();
     bindDomeInteractions();
 
-    // Auto-fade gesture hint after 5.5s
-    setTimeout(dismissHint, 5500);
+    // Smart Device-Aware Default-ON Gyroscope Onboarding
+    const needsIOSPerm = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+    const isTouchMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    const hintBtn = document.getElementById('vr-hint');
+    const hintTxt = document.getElementById('vr-hint-text');
+    const hintSub = document.getElementById('vr-hint-sub');
+
+    if (isTouchMobile) {
+      // Auto-arm on both Android (instant auto-ON) AND already-granted iOS sessions!
+      gyro.autoPending = true;
+      if (needsIOSPerm) {
+        // iPhone Safari / WeChat: unmistakable 1-tap glowing pill (stays until tapped or user drags)
+        if (hintTxt) hintTxt.textContent = '轻点开启 360° 陀螺仪体感 · 举起手机环顾';
+        if (hintSub) hintSub.textContent = '也可直接划屏浏览 · 右上角「陀螺仪」随时可开关';
+      } else {
+        // Android: activates automatically on first sensor tick (<50ms); graceful fallback if emulator/no-sensor
+        if (hintBtn) hintBtn.classList.add('is-passive');
+        if (hintTxt) hintTxt.textContent = '正在接入 360° 陀螺仪 · 转动手机环顾';
+        if (hintSub) hintSub.textContent = '也可同时划屏 · 右上角随时可开关陀螺仪';
+        setTimeout(() => {
+          if (!state.gyroOn && !state.interacted) {
+            gyro.autoPending = false;
+            if (hintTxt) hintTxt.textContent = '划屏 360° 环顾 791m 观星台';
+            if (hintSub) hintSub.textContent = '右上角可随时切换陀螺仪或暗夜红光';
+            setTimeout(dismissHint, 4200);
+          }
+        }, 2800);
+      }
+    } else {
+      // Desktop preview shell
+      if (hintBtn) hintBtn.classList.add('is-passive');
+      if (hintTxt) hintTxt.textContent = '拖动画面 · 360° 环顾 791m 观星台';
+      if (hintSub) hintSub.textContent = '手机扫码自动体验陀螺仪体感 · 右上角随时开关';
+      setTimeout(dismissHint, 5500);
+    }
 
     // Top HUD & Bottom Capsule controls
     document.getElementById('btn-reset-view').addEventListener('click', () => {
@@ -1267,18 +1520,21 @@
     document.getElementById('btn-reset-north').addEventListener('click', () => {
       state.domeRotation = 0; state.domeVelocity = 0; renderDomeView(); toast('星盘已复位正北 N');
     });
-    document.getElementById('btn-compass').addEventListener('click', (e) => {
-      state.compassOn = !state.compassOn;
-      e.currentTarget.classList.toggle('active', state.compassOn);
-      if (state.compassOn && typeof DeviceOrientationEvent !== 'undefined') {
-        if (typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => {});
-        window.addEventListener('deviceorientation', (ev) => {
-          if (!state.compassOn) return;
-          const heading = ev.webkitCompassHeading ?? (ev.alpha != null ? 360 - ev.alpha : null);
-          if (heading != null) { state.domeRotation = SE.wrap(heading); renderDomeView(); }
-        });
-        toast('已尝试接入罗盘，不支持时可直接手指拖转');
-      } else toast('已切回手动拖转模式');
+    document.getElementById('btn-compass').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const wantOn = !state.compassOn;
+      if (wantOn && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') { toast('未授予罗盘权限，可直接手指拖转星盘'); return; }
+        } catch (_) {
+          toast('请直接手指拖转星盘');
+          return;
+        }
+      }
+      state.compassOn = wantOn;
+      btn.classList.toggle('active', state.compassOn);
+      toast(state.compassOn ? '已接入实时罗盘（也可随时点按关闭）' : '已切回手动拖转模式');
       renderDomeView();
     });
     document.getElementById('btn-aim-star-vr').addEventListener('click', () => {
@@ -1286,7 +1542,7 @@
       if (state.minutes < 1140) { state.minutes = 1200; document.getElementById('time-slider').value = 1200; }
       state.blackout = true; syncLightLabels();
       openSheet('vr');
-      flyTo(sel.az, SE.clamp(sel.alt, 10, 72), 72);
+      flyTo(sel.az, SE.clamp(sel.alt, 10, 72), 92);
       setTimeout(() => showStarFocus(sel), 480);
     });
     document.getElementById('btn-claim-star').addEventListener('click', () => openSheet('film'));
@@ -1396,7 +1652,7 @@
       state.pitch = 13;
       state.fov = 112;
       state.autoOrbit = false;
-      animTarget = { yaw: HERO_YAW, pitch: HERO_PITCH, fov: HERO_FOV, slow: true, resumeOrbit: true };
+      animTarget = { yaw: HERO_YAW, pitch: HERO_PITCH, fov: HERO_FOV, slow: true, resumeOrbit: true, entrance: true };
     }
     if (initPitch != null && !Number.isNaN(Number(initPitch))) { state.pitch = SE.clamp(Number(initPitch), -36, 78); state.autoOrbit = false; }
 
@@ -1409,7 +1665,11 @@
     openSheet(initTab || 'vr');
     startRenderLoop();
 
-    globalThis.__STAR_TRACE_APP__ = { state, vr, openSheet, setNightVision, applyPreset, flyTo, gauge: SE.gauge, moonInfo: SE.moonInfo };
+    globalThis.__STAR_TRACE_APP__ = {
+      state, vr, gyro, openSheet, setNightVision, applyPreset, flyTo,
+      toggleGyroscope, deviceToLookVec, recalibrateGyroTo,
+      gauge: SE.gauge, moonInfo: SE.moonInfo
+    };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

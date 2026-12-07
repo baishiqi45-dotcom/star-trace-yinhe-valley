@@ -120,10 +120,13 @@
             <span class="phase-pill" id="vr-phase-pill">蓝调星幕</span>
           </div>
 
-          <!-- Subtle First-Visit Gesture Hint (vanishes immediately on touch) -->
-          <div class="vr-hint" id="vr-hint">
-            <span class="hint-arrows">↔</span>
-            <span>划屏或开启陀螺仪 · 360° 环顾 791m 观星台</span>
+          <!-- Smart Interactive Gyroscope / Gesture Pill (1-tap enables iOS Gyroscope; auto-status on Android) -->
+          <div class="vr-hint-wrap" id="vr-hint-wrap">
+            <button type="button" class="vr-hint" id="vr-hint">
+              <span class="hint-dot"></span>
+              <span id="vr-hint-text">轻点开启 360° 陀螺仪体感 · 举起手机环顾</span>
+            </button>
+            <div class="vr-hint-sub" id="vr-hint-sub">也可直接划屏环顾 · 右上角随时可开关陀螺仪</div>
           </div>
 
           <!-- Contextual Floating Pin / Star Focus Card (appears only when user taps a 3D star or landmark) -->
