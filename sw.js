@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v4-vr';
+const CACHE_NAME = 'star-trace-yinhe-v4-vr-2';
 const CORE_ASSETS = [
   './',
   './index.html',

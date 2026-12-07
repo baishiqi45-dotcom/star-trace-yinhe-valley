@@ -189,6 +189,16 @@
     boBtn.classList.toggle('is-blackout', state.blackout);
     boBtn.setAttribute('aria-checked', String(state.blackout));
     document.getElementById('bo-btn-label').textContent = state.blackout ? '已全灭' : '一键全灭';
+
+    document.querySelectorAll('.mark-btn').forEach((b) => {
+      const m = Number(b.dataset.min);
+      const isClose = !state.blackout && (
+        (m === 960 && state.minutes < 1040) ||
+        (m === 1115 && state.minutes >= 1040 && state.minutes <= 1180) ||
+        (m === 1260 && state.minutes > 1180)
+      );
+      b.classList.toggle('active', isClose);
+    });
   }
 
   // ==================== 3D SPHERICAL OVERLAY (REAL 40.88°N STARS + HOTSPOTS + METEORS) ====================
@@ -318,28 +328,62 @@
       });
     }
 
-    // 4. Subtle Architectural Spatial Hotspots (clean minimal breathing rings!)
-    const pinAlpha = state.blackout ? 0.42 : 0.88;
+    // 4. Subtle Architectural Spatial Hotspots + Auto-Revealing Micro Tag for Nearest Landmark
+    const pinAlpha = state.blackout ? 0.28 : 0.90;
+    let nearestLandmark = null;
+    let nearestDist = Infinity;
+    const projectedLandmarks = [];
+
     LANDMARKS.forEach((lm, idx) => {
       const p = vr.project(lm.yaw, lm.pitch, basis);
       if (!p || !p.inView || p.y < 110 || p.y > rect.height - 155) return;
-      vrHitTargets.push({ type: 'landmark', data: lm, x: p.x, y: p.y, r: 26 });
+      vrHitTargets.push({ type: 'landmark', data: lm, x: p.x, y: p.y, r: 30 });
+      const centerDist = Math.hypot(p.ndcX, p.ndcY);
+      projectedLandmarks.push({ lm, p, idx, centerDist });
+      if (centerDist < nearestDist) { nearestDist = centerDist; nearestLandmark = lm.id; }
+    });
 
+    projectedLandmarks.forEach(({ lm, p, idx, centerDist }) => {
       const ringPulse = 10 + 4.5 * (0.5 + 0.5 * Math.sin(nowSec * 2.2 + idx * 1.4));
       ctx.save();
-      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.48 * pinAlpha})` : `rgba(248,223,165,${0.52 * pinAlpha})`;
+      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.48 * pinAlpha})` : `rgba(248,223,165,${0.54 * pinAlpha})`;
       ctx.lineWidth = 1.1;
       ctx.beginPath(); ctx.arc(p.x, p.y, ringPulse, 0, Math.PI * 2); ctx.stroke();
 
-      ctx.fillStyle = isNV ? `rgba(22,6,8,${0.7 * pinAlpha})` : `rgba(9,14,27,${0.66 * pinAlpha})`;
+      ctx.fillStyle = isNV ? `rgba(22,6,8,${0.7 * pinAlpha})` : `rgba(9,14,27,${0.68 * pinAlpha})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2); ctx.fill();
 
-      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.92 * pinAlpha})` : `rgba(248,223,165,${0.95 * pinAlpha})`;
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.92 * pinAlpha})` : `rgba(248,223,165,${0.96 * pinAlpha})`;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
 
       ctx.fillStyle = isNV ? `rgba(255,210,188,${pinAlpha})` : `rgba(255,245,216,${pinAlpha})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2); ctx.fill();
+
+      // Delicate floating spatial tag on the nearest landmark (hidden in blackout so pure sky shines)
+      if (!state.blackout && lm.id === nearestLandmark && centerDist < 0.72) {
+        const tagAlpha = SE.clamp(1 - (centerDist - 0.35) / 0.37, 0.25, 0.94);
+        const label = `${lm.title} ›`;
+        ctx.font = '500 10.5px "PingFang SC", sans-serif';
+        const tw = ctx.measureText(label).width;
+        const padX = 9, boxH = 22, boxW = tw + padX * 2;
+        let bx = p.x + 15;
+        if (bx + boxW > rect.width - 12) bx = p.x - boxW - 15;
+        const by = p.y - boxH / 2;
+
+        ctx.globalAlpha = tagAlpha;
+        ctx.fillStyle = isNV ? 'rgba(22, 6, 8, 0.76)' : 'rgba(9, 14, 27, 0.72)';
+        roundRect(ctx, bx, by, boxW, boxH, 11);
+        ctx.fill();
+        ctx.strokeStyle = isNV ? 'rgba(245, 166, 126, 0.45)' : 'rgba(232, 190, 116, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = isNV ? '#ffd0bc' : '#f8dfa5';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx + padX, by + boxH / 2 + 0.5);
+      }
       ctx.restore();
     });
   }
@@ -517,31 +561,42 @@
       lastTs = nowMs;
       const nowSec = nowMs / 1000;
 
-      // Smoothly interpolate GPU lighting & night vision weights
+      // Asymmetric dark-adaptation lighting curve: lamps dim crisply, Milky Way blooms smoothly
       const tw = computeTargetWeights();
-      const k = 1 - Math.exp(-dtSec * 6.5);
-      state.curWDay += (tw.day - state.curWDay) * k;
-      state.curWBlue += (tw.blue - state.curWBlue) * k;
-      state.curWNight += (tw.night - state.curWNight) * k;
-      state.curNV += ((state.nightVision ? 1 : 0) - state.curNV) * k;
+      const kDay   = 1 - Math.exp(-dtSec * 6.5);
+      const kBlue  = 1 - Math.exp(-dtSec * (tw.blue < state.curWBlue ? 9.2 : 5.6));
+      const kNight = 1 - Math.exp(-dtSec * (tw.night > state.curWNight ? 4.4 : 7.5));
+      const kNV    = 1 - Math.exp(-dtSec * 7.2);
+      state.curWDay   += (tw.day - state.curWDay) * kDay;
+      state.curWBlue  += (tw.blue - state.curWBlue) * kBlue;
+      state.curWNight += (tw.night - state.curWNight) * kNight;
+      state.curNV     += ((state.nightVision ? 1 : 0) - state.curNV) * kNV;
 
-      // Camera kinematics: fly-to OR gentle auto-orbit OR silky inertia coast
+      // Camera kinematics: silky fly-to OR gentle auto-orbit OR native-feel inertia coast
       if (animTarget) {
+        const speed = animTarget.slow ? 3.2 : 6.4;
+        const f = 1 - Math.exp(-dtSec * speed);
         const dy = SE.angleDelta(animTarget.yaw, state.yaw);
         const dp = animTarget.pitch - state.pitch;
         const df = animTarget.fov - state.fov;
-        state.yaw += dy * (1 - Math.exp(-dtSec * 7));
-        state.pitch += dp * (1 - Math.exp(-dtSec * 7));
-        state.fov += df * (1 - Math.exp(-dtSec * 7));
-        if (Math.abs(dy) < 0.15 && Math.abs(dp) < 0.15) animTarget = null;
+        state.yaw += dy * f;
+        state.pitch += dp * f;
+        state.fov += df * f;
+        if (Math.abs(dy) < 0.14 && Math.abs(dp) < 0.14 && Math.abs(df) < 0.14) {
+          const resume = Boolean(animTarget.resumeOrbit);
+          animTarget = null;
+          if (resume && !state.interacted) state.autoOrbit = true;
+        }
       } else if (state.autoOrbit && !state.gyroOn && state.sheet === 'vr') {
-        state.yaw += dtSec * 2.1;
+        state.yaw += dtSec * 1.85;
       } else if (!state.gyroOn) {
-        if (Math.abs(state.velYaw) > 0.02 || Math.abs(state.velPitch) > 0.02) {
+        if (Math.abs(state.velYaw) > 0.015 || Math.abs(state.velPitch) > 0.015) {
+          state.velYaw = SE.clamp(state.velYaw, -6.5, 6.5);
+          state.velPitch = SE.clamp(state.velPitch, -4.5, 4.5);
           state.yaw += state.velYaw;
           state.pitch = SE.clamp(state.pitch + state.velPitch, -36, 78);
-          state.velYaw *= 0.92;
-          state.velPitch *= 0.90;
+          state.velYaw *= 0.94;
+          state.velPitch *= 0.91;
         }
       }
 
@@ -1120,6 +1175,53 @@
       syncLightLabels();
     });
 
+    document.querySelectorAll('.mark-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dismissHint();
+        state.minutes = Number(btn.dataset.min);
+        document.getElementById('time-slider').value = state.minutes;
+        state.blackout = false;
+        syncLightLabels();
+        if (state.minutes === 960) flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+        else if (state.minutes === 1115) flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+        else flyTo(BLACKOUT_YAW, 16, 106);
+      });
+    });
+
+    // Native iOS swipe-down-to-dismiss on all bottom sheets
+    ['dome', 'film', 'window'].forEach((k) => {
+      const sheet = document.getElementById(`sheet-${k}`);
+      const panel = sheet.querySelector('.sheet-panel');
+      const head = sheet.querySelector('.sheet-head');
+      const grab = sheet.querySelector('.sheet-grabber');
+      let startY = 0, dy = 0, pulling = false;
+      const begin = (ev) => {
+        if (ev.target.closest('button')) return;
+        pulling = true; dy = 0;
+        startY = ev.touches ? ev.touches[0].clientY : ev.clientY;
+        panel.classList.add('dragging');
+      };
+      const move = (ev) => {
+        if (!pulling) return;
+        const y = ev.touches ? ev.touches[0].clientY : ev.clientY;
+        dy = Math.max(0, y - startY);
+        panel.style.transform = `translateY(${dy}px)`;
+      };
+      const finish = () => {
+        if (!pulling) return;
+        pulling = false;
+        panel.classList.remove('dragging');
+        panel.style.transform = '';
+        if (dy > 76) openSheet('vr');
+      };
+      [head, grab].forEach((el) => {
+        if (!el) return;
+        el.addEventListener('touchstart', begin, { passive: true });
+        el.addEventListener('touchmove', move, { passive: true });
+        el.addEventListener('touchend', finish);
+      });
+    });
+
     document.getElementById('btn-blackout').addEventListener('click', () => {
       dismissHint();
       state.blackout = !state.blackout;
@@ -1227,6 +1329,11 @@
       renderFilmCard();
     });
     document.getElementById('btn-export-png').addEventListener('click', () => {
+      const flash = document.getElementById('shutter-flash');
+      if (flash) {
+        flash.classList.add('pop');
+        requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('pop')));
+      }
       const t0 = performance.now();
       renderFilmCard();
       const dataUrl = document.getElementById('film-canvas').toDataURL('image/png');
@@ -1281,7 +1388,16 @@
       document.getElementById('time-slider').value = state.minutes;
     }
     if (initBO) state.blackout = true;
-    if (initYaw != null && !Number.isNaN(Number(initYaw))) { state.yaw = Number(initYaw); state.autoOrbit = false; }
+    if (initYaw != null && !Number.isNaN(Number(initYaw))) {
+      state.yaw = Number(initYaw); state.autoOrbit = false;
+    } else if (!initTab && !initBO && !initTime) {
+      // Silky cinematic entrance crane sweep on default mobile scan!
+      state.yaw = -60;
+      state.pitch = 13;
+      state.fov = 112;
+      state.autoOrbit = false;
+      animTarget = { yaw: HERO_YAW, pitch: HERO_PITCH, fov: HERO_FOV, slow: true, resumeOrbit: true };
+    }
     if (initPitch != null && !Number.isNaN(Number(initPitch))) { state.pitch = SE.clamp(Number(initPitch), -36, 78); state.autoOrbit = false; }
 
     // Set initial GPU weights immediately for zero flash on deep-link shots

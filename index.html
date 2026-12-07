@@ -153,9 +153,9 @@
               <div class="slider-wrap">
                 <input type="range" id="time-slider" min="960" max="1380" step="5" value="1115" aria-label="拖动切换白昼到深夜光效" />
                 <div class="slider-marks">
-                  <span>16:00 日照</span>
-                  <span>18:35 蓝调</span>
-                  <span>21:00 银河</span>
+                  <button type="button" class="mark-btn" data-min="960">16:00 日照</button>
+                  <button type="button" class="mark-btn active" data-min="1115">18:35 蓝调</button>
+                  <button type="button" class="mark-btn" data-min="1260">21:00 银河</button>
                 </div>
               </div>
 
@@ -375,6 +375,7 @@
             </div>
           </div>
 
+          <div class="shutter-flash" id="shutter-flash" aria-hidden="true"></div>
           <div class="toast" id="toast" role="status" aria-live="polite"></div>
         </div>
       </div>
