@@ -1,11 +1,15 @@
-const CACHE_NAME = 'star-trace-yinhe-v3';
+const CACHE_NAME = 'star-trace-yinhe-v4-vr';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.css',
-  './app.js',
   './sky.js',
-  './assets/day_000201.jpg',
+  './vr.js',
+  './app.js',
+  './assets/pano_blue.jpg',
+  './assets/pano_night.jpg',
+  './assets/pano_day.jpg',
+  './assets/mascot_4frames.jpg',
   './assets/blue_v3_01.jpg',
   './assets/night_v3_02.jpg',
   './assets/trail_v3_04.jpg',
@@ -18,7 +22,8 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
