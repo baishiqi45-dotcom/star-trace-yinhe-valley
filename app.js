@@ -63,7 +63,7 @@
 
   const state = {
     sheet: 'vr',           // 'vr' | 'dome' | 'film' | 'window'
-    demoDate: '2026-11-25',
+    demoDate: SE.shanghai(new Date()).date,
     minutes: 1115,         // 18:35 blue hour default
     blackout: false,
     nightVision: false,
@@ -99,12 +99,23 @@
     agentPersona: 'visitor',
     agentVoice: false,
     agentBusy: false,
+    agentMood: 'idle',
     agentHistory: [],
     stationSub: 'merch',
     merchChannel: '游客零售预订',
     homestayUnlocked: false,
     homestayCode: ''
   };
+
+  const starLock = {
+    starId: '',
+    triggeredMs: 0,
+    lockedMs: 0
+  };
+  let tourTimers = [];
+  let moodRelaxTimer = null;
+  let pendingSheetTimer = null;
+  let agentTurnSeq = 0;
 
   let vr = null;
   let vrHitTargets = [];
@@ -213,7 +224,7 @@
   }
 
   // ==================== CACHED SKY TRIG & OVERLAY GEOMETRY (ZERO 60FPS LAYOUT THRASHING) ====================
-  let cachedSkyMin = -1;
+  let cachedSkyKey = '';
   let cachedSkyStars = [];
   let cachedSkyConsts = [];
   let overlayW = 390, overlayH = 844, overlayDpr = 2, overlayNeedsResize = true;
@@ -221,8 +232,9 @@
   let compassEl = null;
 
   function ensureSkyCache() {
-    if (cachedSkyMin === state.minutes) return;
-    cachedSkyMin = state.minutes;
+    const key = `${state.demoDate}_${state.minutes}`;
+    if (cachedSkyKey === key) return;
+    cachedSkyKey = key;
     const dt = getActiveDate();
     cachedSkyStars = SE.sky(dt).filter((s) => s.alt > 14);
     cachedSkyConsts = SE.constellations.map((c) =>
@@ -293,13 +305,17 @@
 
       // 2. Real Bright Stars projected in 3D Sky!
       const placedLabels = [];
+      const maxLabelY = state.agentOpen ? overlayH * 0.48 : overlayH - 155;
+      const targetLockNdcY = state.agentOpen ? 0.36 : 0.06;
+      const nowMs = nowSec * 1000;
+
       cachedSkyStars.forEach((s) => {
         const p = vr.project(s.az, s.alt, basis);
         if (!p || !p.inView) return;
         const isSel = s.id === state.selectedStarId;
         const isBright = s.mag < 0.9 || s.id === 'polaris' || isSel;
         const pulse = 0.88 + 0.14 * Math.sin(nowSec * 2.5 + s.ra);
-        const rGlow = (isSel ? 16 : isBright ? 11 : 6) * pulse;
+        const rGlow = (isSel ? 17 : isBright ? 11 : 6) * pulse;
 
         const g = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, rGlow);
         g.addColorStop(0, isNV ? `rgba(255,200,170,${0.95 * skyVisibility})` : `rgba(255,248,228,${0.96 * skyVisibility})`);
@@ -308,28 +324,76 @@
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(p.x, p.y, rGlow, 0, Math.PI * 2); ctx.fill();
 
+        // Restrained champagne-gold optical lock-on starburst when a targeted star arrives near viewport center
+        if (starLock.starId === s.id && skyVisibility > 0.18) {
+          const distCenter = Math.hypot(p.ndcX, p.ndcY - targetLockNdcY);
+          if (!starLock.lockedMs && distCenter < 0.34 && (nowMs - starLock.triggeredMs) > 180) {
+            starLock.lockedMs = nowMs;
+          }
+          if (starLock.lockedMs) {
+            const elapsed = (nowMs - starLock.lockedMs) / 1000;
+            if (elapsed >= 0 && elapsed < 3.6) {
+              const fade = elapsed < 0.25 ? elapsed / 0.25 : Math.max(0, 1 - (elapsed - 0.5) / 3.1);
+              const burstAlpha = fade * skyVisibility;
+              const ringR = 11 + Math.min(1, elapsed / 1.15) * 28;
+              const rayLen = 14 + 10 * Math.sin(Math.min(1, elapsed * 1.4) * Math.PI * 0.5);
+
+              ctx.save();
+              ctx.strokeStyle = isNV
+                ? `rgba(245, 166, 126, ${(0.72 * burstAlpha).toFixed(3)})`
+                : `rgba(248, 223, 165, ${(0.78 * burstAlpha).toFixed(3)})`;
+              ctx.lineWidth = 1.15;
+              ctx.beginPath(); ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2); ctx.stroke();
+
+              // Secondary fine inner reticle ring
+              ctx.strokeStyle = isNV
+                ? `rgba(255, 204, 178, ${(0.55 * burstAlpha).toFixed(3)})`
+                : `rgba(255, 245, 214, ${(0.62 * burstAlpha).toFixed(3)})`;
+              ctx.lineWidth = 0.9;
+              ctx.beginPath(); ctx.arc(p.x, p.y, 14 + 2.2 * Math.sin(elapsed * 4.5), 0, Math.PI * 2); ctx.stroke();
+
+              // 4-point restrained champagne-gold optical diffraction spikes
+              const rayGradH = ctx.createLinearGradient(p.x - rayLen, p.y, p.x + rayLen, p.y);
+              rayGradH.addColorStop(0, 'rgba(248,223,165,0)');
+              rayGradH.addColorStop(0.5, isNV ? `rgba(255,204,178,${(0.9 * burstAlpha).toFixed(3)})` : `rgba(255,248,225,${(0.92 * burstAlpha).toFixed(3)})`);
+              rayGradH.addColorStop(1, 'rgba(248,223,165,0)');
+              ctx.strokeStyle = rayGradH;
+              ctx.lineWidth = 1.3;
+              ctx.beginPath(); ctx.moveTo(p.x - rayLen, p.y); ctx.lineTo(p.x + rayLen, p.y); ctx.stroke();
+
+              const rayGradV = ctx.createLinearGradient(p.x, p.y - rayLen, p.x, p.y + rayLen);
+              rayGradV.addColorStop(0, 'rgba(248,223,165,0)');
+              rayGradV.addColorStop(0.5, isNV ? `rgba(255,204,178,${(0.9 * burstAlpha).toFixed(3)})` : `rgba(255,248,225,${(0.92 * burstAlpha).toFixed(3)})`);
+              rayGradV.addColorStop(1, 'rgba(248,223,165,0)');
+              ctx.strokeStyle = rayGradV;
+              ctx.beginPath(); ctx.moveTo(p.x, p.y - rayLen); ctx.lineTo(p.x, p.y + rayLen); ctx.stroke();
+              ctx.restore();
+            }
+          }
+        }
+
         if (isBright) {
           vrHitTargets.push({ type: 'star', data: s, x: p.x, y: p.y, r: 28 });
 
           ctx.strokeStyle = isNV
-            ? `rgba(245,166,126,${(isSel ? 0.9 : 0.55) * skyVisibility})`
-            : `rgba(248,223,165,${(isSel ? 0.92 : 0.52) * skyVisibility})`;
-          ctx.lineWidth = isSel ? 1.3 : 0.95;
-          ctx.beginPath(); ctx.arc(p.x, p.y, isSel ? 9 : 6.2, 0, Math.PI * 2); ctx.stroke();
+            ? `rgba(245,166,126,${(isSel ? 0.92 : 0.55) * skyVisibility})`
+            : `rgba(248,223,165,${(isSel ? 0.94 : 0.52) * skyVisibility})`;
+          ctx.lineWidth = isSel ? 1.35 : 0.95;
+          ctx.beginPath(); ctx.arc(p.x, p.y, isSel ? 9.5 : 6.2, 0, Math.PI * 2); ctx.stroke();
 
           ctx.font = `${isSel ? 600 : 500} 10.5px "PingFang SC", sans-serif`;
           const tw = ctx.measureText(s.name).width;
-          let lx = p.x + 11, ly = p.y + 3.5;
-          if (lx + tw > overlayW - 14) lx = p.x - tw - 11;
+          let lx = p.x + 12, ly = p.y + 3.5;
+          if (lx + tw > overlayW - 14) lx = p.x - tw - 12;
           const collides = placedLabels.some((b) => lx < b.x + b.w + 8 && lx + tw + 8 > b.x && Math.abs(ly - b.y) < 16);
-          if (!collides && p.y > 102 && p.y < overlayH - 155) {
+          if (!collides && p.y > 102 && p.y < maxLabelY) {
             placedLabels.push({ x: lx, y: ly, w: tw });
             ctx.save();
             ctx.shadowColor = 'rgba(0,0,0,0.92)';
             ctx.shadowBlur = 5;
             ctx.fillStyle = isNV
-              ? `rgba(255,212,190,${0.92 * skyVisibility})`
-              : `rgba(250,242,224,${0.92 * skyVisibility})`;
+              ? `rgba(255,212,190,${0.94 * skyVisibility})`
+              : `rgba(250,242,224,${0.94 * skyVisibility})`;
             ctx.fillText(s.name, lx, ly);
             ctx.restore();
           }
@@ -365,15 +429,20 @@
       });
     }
 
-    // 4. Subtle Architectural Spatial Hotspots + Auto-Revealing Micro Tag for Nearest Landmark
-    const pinAlpha = state.blackout ? 0.28 : 0.90;
+    // 4. Subtle Architectural Spatial Hotspots + Auto-Revealing Micro Tag (HUD Safe-Zone Aware!)
+    const pinAlpha = (state.blackout && state.agentOpen) ? 0 : (state.blackout ? 0.24 : 0.90);
+    const pinMaxY = state.agentOpen
+      ? overlayH * 0.47
+      : (!state.interacted ? overlayH - 226 : overlayH - 158);
     let nearestLandmark = null;
     let nearestDist = Infinity;
     const projectedLandmarks = [];
 
-    LANDMARKS.forEach((lm, idx) => {
+    if (pinAlpha > 0.01) LANDMARKS.forEach((lm, idx) => {
       const p = vr.project(lm.yaw, lm.pitch, basis);
-      if (!p || !p.inView || p.y < 110 || p.y > overlayH - 155) return;
+      if (!p || !p.inView || p.y < 110 || p.y > pinMaxY) return;
+      // Keep bottom-right floating 问小星 orb zone completely unobstructed
+      if (!state.agentOpen && p.x > overlayW - 76 && p.y > overlayH - 290) return;
       vrHitTargets.push({ type: 'landmark', data: lm, x: p.x, y: p.y, r: 30 });
       const centerDist = Math.hypot(p.ndcX, p.ndcY);
       projectedLandmarks.push({ lm, p, idx, centerDist });
@@ -580,6 +649,7 @@
     const onStart = (ev) => {
       if (state.sheet !== 'vr') return;
       dismissHint();
+      cancelCinematicTour();
       state.autoOrbit = false;
       animTarget = null;
       if (ev.touches && ev.touches.length === 2) {
@@ -729,9 +799,23 @@
 
   // ==================== MAIN 60FPS RENDER LOOP ====================
   let animTarget = null;
-  function flyTo(yaw, pitch, fov) {
+  function flyTo(yaw, pitch, fov, opts = {}) {
     state.autoOrbit = false;
-    animTarget = { yaw, pitch, fov: fov || HERO_FOV };
+    animTarget = {
+      yaw,
+      pitch,
+      fov: fov || HERO_FOV,
+      slow: Boolean(opts.slow),
+      cinematic: Boolean(opts.cinematic),
+      resumeOrbit: Boolean(opts.resumeOrbit),
+      entrance: Boolean(opts.entrance),
+      lockStarId: opts.lockStarId || ''
+    };
+    if (opts.lockStarId) {
+      starLock.starId = opts.lockStarId;
+      starLock.triggeredMs = performance.now();
+      starLock.lockedMs = 0;
+    }
   }
 
   function startRenderLoop() {
@@ -782,7 +866,7 @@
         }
       }
       if (animTarget) {
-        const speed = animTarget.slow ? 4.2 : 6.8;
+        const speed = animTarget.cinematic ? 3.8 : animTarget.slow ? 4.2 : 6.8;
         const f = 1 - Math.exp(-dtSec * speed);
         const dy = SE.angleDelta(animTarget.yaw, state.yaw);
         const dp = animTarget.pitch - state.pitch;
@@ -790,9 +874,13 @@
         state.yaw += dy * f;
         state.pitch += dp * f;
         state.fov += df * f;
-        if (Math.abs(dy) < 0.14 && Math.abs(dp) < 0.14 && Math.abs(df) < 0.14) {
+        if (Math.abs(dy) < 0.16 && Math.abs(dp) < 0.16 && Math.abs(df) < 0.16) {
           const resume = Boolean(animTarget.resumeOrbit);
+          const lockId = animTarget.lockStarId;
           animTarget = null;
+          if (lockId && starLock.starId === lockId && !starLock.lockedMs) {
+            starLock.lockedMs = nowMs;
+          }
           if (state.gyroOn) recalibrateGyroTo(state.yaw, state.pitch);
           else if (resume && !state.interacted) state.autoOrbit = true;
         }
@@ -1120,15 +1208,32 @@
     const isLight = state.filmStock === 'ivory';
 
     ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = P.edge; ctx.lineWidth = 4; ctx.strokeRect(2, 2, W - 4, H - 4);
+    ctx.strokeStyle = state.homestayUnlocked ? P.gold : P.edge;
+    ctx.lineWidth = state.homestayUnlocked ? 5 : 4;
+    ctx.strokeRect(2, 2, W - 4, H - 4);
     ctx.fillStyle = P.hole;
     for (let y = 52; y < H - 64; y += 64) {
       roundRect(ctx, 20, y, 24, 34, 5); ctx.fill();
       roundRect(ctx, W - 44, y, 24, 34, 5); ctx.fill();
     }
 
-    ctx.save(); ctx.fillStyle = P.gold; ctx.font = '600 14px ui-monospace, Menlo, monospace'; ctx.globalAlpha = 0.78;
-    ctx.fillText('35MM · STAR TRACE · YINHE VALLEY', 74, 62);
+    // Exclusive Co-Branded Champagne-Gold Inner Frame when Homestay Pass (THK-791) is unlocked!
+    if (state.homestayUnlocked) {
+      ctx.save();
+      ctx.strokeStyle = P.gold;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 2;
+      roundRect(ctx, 56, 30, W - 112, H - 60, 12);
+      ctx.stroke();
+      ctx.globalAlpha = 0.34;
+      ctx.lineWidth = 1;
+      roundRect(ctx, 63, 37, W - 126, H - 74, 9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save(); ctx.fillStyle = P.gold; ctx.font = '600 14px ui-monospace, Menlo, monospace'; ctx.globalAlpha = 0.82;
+    ctx.fillText(state.homestayUnlocked ? '35MM · CO-BRANDED GOLD EDITION' : '35MM · STAR TRACE · YINHE VALLEY', 74, 62);
     ctx.textAlign = 'right'; ctx.fillText('FRAME 40.88°N · 791M', W - 74, 62); ctx.restore();
 
     ctx.strokeStyle = P.line; ctx.lineWidth = 1.5;
@@ -1196,13 +1301,28 @@
     ctx.fillStyle = P.ink; ctx.font = '400 28px "Songti SC", "STSong", Georgia, serif';
     wrapChineseText(ctx, mood.line(star), 74, 1148, W - 148, 46);
 
-    ctx.strokeStyle = P.line; ctx.beginPath(); ctx.moveTo(74, 1344); ctx.lineTo(W - 74, 1344); ctx.stroke();
-    ctx.fillStyle = P.sub; ctx.font = '500 18px ui-monospace, Menlo, monospace';
-    ctx.fillText(`40.88°N  116.53°E  ·  ELEV 791M`, 74, 1384);
-    ctx.fillText(`${state.demoDate}  ${minsToHHMM(state.minutes)} CST  ·  BEIJING HUAIROU`, 74, 1416);
+    ctx.strokeStyle = P.line; ctx.beginPath(); ctx.moveTo(74, 1340); ctx.lineTo(W - 74, 1340); ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = P.sub; ctx.font = '500 17px ui-monospace, Menlo, monospace';
+    ctx.fillText(`40.88°N  116.53°E · ELEV 791M`, 74, 1380);
+    ctx.fillText(`${state.demoDate}  ${minsToHHMM(state.minutes)} CST`, 74, 1412);
 
-    ctx.textAlign = 'right'; ctx.fillStyle = P.gold; ctx.font = '600 18px "PingFang SC", sans-serif';
-    ctx.fillText(state.homestayUnlocked ? `✦ 汤河口联名民宿住客尊享 (${state.homestayCode || 'THK-791'})` : '星迹 · 银河谷纪念底片', W - 74, 1400); ctx.textAlign = 'left';
+    ctx.textAlign = 'right';
+    if (state.homestayUnlocked) {
+      ctx.fillStyle = P.gold; ctx.font = '600 18px "PingFang SC", sans-serif';
+      ctx.fillText('✦ 汤河口联名民宿 · 住客尊享', W - 74, 1380);
+      ctx.font = '600 14.5px ui-monospace, Menlo, monospace';
+      ctx.fillText(`PASS ${state.homestayCode || 'THK-791'} · GOLD SEAL`, W - 74, 1412);
+    } else {
+      ctx.fillStyle = P.gold; ctx.font = '600 18px "PingFang SC", sans-serif';
+      ctx.fillText('星迹 · 银河谷纪念底片', W - 74, 1380);
+      ctx.fillStyle = P.sub; ctx.font = '500 14px ui-monospace, Menlo, monospace';
+      ctx.fillText('BEIJING HUAIROU · 35MM', W - 74, 1412);
+    }
+    ctx.textAlign = 'left';
+
+    const previewFrame = document.getElementById('film-preview-frame');
+    if (previewFrame) previewFrame.classList.toggle('is-vip', state.homestayUnlocked);
   }
 
   function populateFilmControls() {
@@ -1279,6 +1399,60 @@
   // ==================== V5: LIVING AI 小星 EMBODIED AGENT & STARLIGHT STATION ====================
   const Agent = globalThis.StarTraceAgent;
 
+  function setAgentMood(mood, autoRelaxMs = 0) {
+    const valid = ['idle', 'thinking', 'casting', 'happy', 'guide', 'calm'].includes(mood) ? mood : 'idle';
+    state.agentMood = valid;
+    const dock = document.getElementById('agent-dock');
+    const orb = document.getElementById('btn-open-agent');
+    if (dock) dock.dataset.mood = valid;
+    if (orb) orb.dataset.mood = valid;
+    clearTimeout(moodRelaxTimer);
+    if (autoRelaxMs > 0 && valid !== 'idle' && valid !== 'thinking') {
+      moodRelaxTimer = setTimeout(() => {
+        if (!state.agentBusy) setAgentMood('idle');
+      }, autoRelaxMs);
+    }
+  }
+
+  function showDirectorPill(text) {
+    const pill = document.getElementById('director-pill');
+    const txt = document.getElementById('director-pill-text');
+    if (!pill || !txt) return;
+    txt.textContent = text;
+    pill.hidden = false;
+  }
+
+  function hideDirectorPill() {
+    const pill = document.getElementById('director-pill');
+    if (pill) pill.hidden = true;
+  }
+
+  function cancelPendingSheetAction() {
+    if (pendingSheetTimer) {
+      clearTimeout(pendingSheetTimer);
+      pendingSheetTimer = null;
+    }
+  }
+
+  function cancelCinematicTour() {
+    tourTimers.forEach((id) => clearTimeout(id));
+    tourTimers = [];
+    cancelPendingSheetAction();
+    hideDirectorPill();
+  }
+
+  function syncStagePresets() {
+    let activeKey = 'bluehour';
+    if (state.sheet === 'station') activeKey = 'station';
+    else if (state.sheet === 'dome') activeKey = 'dome';
+    else if (state.sheet === 'film') activeKey = 'film';
+    else if (state.agentOpen) activeKey = 'agent';
+    else if (state.blackout) activeKey = 'blackout';
+    document.querySelectorAll('.stage-btn[data-preset]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.preset === activeKey);
+    });
+  }
+
   function syncAgentEngineBadge() {
     const tag = document.getElementById('agent-engine-tag');
     if (!tag || !Agent) return;
@@ -1294,7 +1468,7 @@
     const starMin = Math.max(state.minutes, 1200);
     const activeDt = SE.at(state.demoDate, minsToHHMM(starMin));
     const allStars = SE.sky(activeDt).map((s) => ({ ...s, dir: SE.direction(s.az) }));
-    const topStars = allStars.filter((s) => s.alt > 16).sort((a, b) => a.mag - b.mag).slice(0, 4);
+    const topStars = allStars.filter((s) => s.alt > 16).sort((a, b) => a.mag - b.mag).slice(0, 5);
     const week = SE.weekForecast(now);
     const moon = week[0] || SE.moonInfo(now);
     return {
@@ -1305,8 +1479,21 @@
       allStars,
       blackout: state.blackout,
       nightVision: state.nightVision,
-      homestayUnlocked: state.homestayUnlocked
+      homestayUnlocked: state.homestayUnlocked,
+      homestayCode: state.homestayCode
     };
+  }
+
+  function scrollAgentToBottom() {
+    const box = document.getElementById('agent-messages');
+    if (!box) return;
+    requestAnimationFrame(() => {
+      if (typeof box.scrollTo === 'function') {
+        box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+      } else {
+        box.scrollTop = box.scrollHeight;
+      }
+    });
   }
 
   function appendAgentMessage(role, text, opts = {}) {
@@ -1315,10 +1502,49 @@
     const wrap = document.createElement('div');
     wrap.className = `amsg ${role}`;
 
-    if (opts.actionLabel) {
+    if (role === 'assistant' && Array.isArray(opts.toolSteps) && opts.toolSteps.length) {
+      const trace = document.createElement('div');
+      trace.className = 'amsg-trace';
+      opts.toolSteps.forEach((step, idx) => {
+        const row = document.createElement('div');
+        row.className = 'trace-step';
+        const delay = typeof step.delayMs === 'number' ? Math.min(step.delayMs, 360) : Math.min(idx * 95, 320);
+        row.style.setProperty('--step-delay', `${delay}ms`);
+
+        const icon = document.createElement('span');
+        icon.className = 'trace-icon';
+        icon.textContent = step.icon || '✦';
+        row.appendChild(icon);
+
+        const lbl = document.createElement('span');
+        lbl.className = 'trace-label';
+        lbl.textContent = step.label || step.tool || '空间工具';
+        row.appendChild(lbl);
+
+        if (step.detail) {
+          const sep = document.createElement('span');
+          sep.className = 'trace-sep';
+          sep.textContent = '·';
+          row.appendChild(sep);
+
+          const det = document.createElement('span');
+          det.className = 'trace-detail';
+          det.textContent = step.detail;
+          row.appendChild(det);
+        }
+
+        const chk = document.createElement('span');
+        chk.className = 'trace-check';
+        chk.textContent = '✓';
+        row.appendChild(chk);
+
+        trace.appendChild(row);
+      });
+      wrap.appendChild(trace);
+    } else if (opts.actionLabel) {
       const tool = document.createElement('div');
       tool.className = 'amsg-tool';
-      tool.textContent = `⚡ ${opts.actionLabel}`;
+      tool.textContent = `✦ ${opts.actionLabel}`;
       wrap.appendChild(tool);
     }
 
@@ -1342,13 +1568,84 @@
     }
 
     box.appendChild(wrap);
-    box.scrollTop = box.scrollHeight;
+    scrollAgentToBottom();
+  }
+
+  function resolveStarPos(starId) {
+    const dt = getActiveDate();
+    const visible = SE.sky(dt).filter((s) => s.alt > 14).sort((a, b) => a.mag - b.mag);
+    const chosen = SE.stars.find((s) => s.id === starId) || visible[0] || SE.stars.find((s) => s.id === 'capella') || SE.stars[3];
+    return SE.position(chosen, dt);
+  }
+
+  function exportFilmCard() {
+    const flash = document.getElementById('shutter-flash');
+    if (flash) {
+      flash.classList.add('pop');
+      requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('pop')));
+    }
+    const t0 = performance.now();
+    renderFilmCard();
+    const dataUrl = document.getElementById('film-canvas').toDataURL('image/png');
+    const ms = Math.max(1, Math.round(performance.now() - t0));
+    state.lastExportUrl = dataUrl;
+    document.getElementById('export-result-img').src = dataUrl;
+    document.getElementById('export-ms-tag').textContent = `暗房已出片 · 端侧本地耗时 ${ms}ms`;
+    document.getElementById('btn-share-native').hidden = !(navigator.share && navigator.canShare);
+    document.getElementById('export-modal').hidden = false;
+  }
+
+  function runCinematicTour(starId) {
+    cancelCinematicTour();
+    setAgentMood('casting', 13500);
+    setNightVision(false);
+
+    // Stage 1 (0ms): Establish warm blue-hour pavilion framing before blackout
+    if (state.blackout || state.minutes < 1080) {
+      state.blackout = false;
+      state.minutes = 1115;
+      document.getElementById('time-slider').value = 1115;
+      syncLightLabels();
+      flyTo(HERO_YAW, HERO_PITCH + 3, 106, { cinematic: true });
+    } else {
+      flyTo(state.yaw + 8, Math.max(state.pitch + 6, 4), 106, { cinematic: true });
+    }
+    showDirectorPill('✦ 15秒导演秀 · 蓝调微光 → 木楼总控全灭');
+
+    // Stage 2 (500ms): Execute wood pavilion 一键全灭 + silky crane push to tonight's brightest star
+    tourTimers.push(setTimeout(() => {
+      state.blackout = true;
+      if (state.minutes < 1160) {
+        state.minutes = 1200;
+        document.getElementById('time-slider').value = 1200;
+      }
+      syncLightLabels();
+      const pos = resolveStarPos(starId);
+      state.selectedStarId = pos.id;
+      const pitchOffset = state.agentOpen ? 16 : 2;
+      flyTo(pos.az, SE.clamp(pos.alt - pitchOffset, 8, 54), 100, { cinematic: true, lockStarId: pos.id });
+      showDirectorPill(`✦ 木楼已全灭 · 正在锁定 ${pos.name}`);
+
+      // Stage 3 (1550ms): Star locked with champagne-gold starburst pulse
+      tourTimers.push(setTimeout(() => {
+        showDirectorPill(`✦ 已锁定 ${pos.name}（${pos.constName} · ${pos.ly} 光年）`);
+      }, 1050));
+
+      // Stage 4 (13500ms): Gracefully conclude ambient director badge
+      tourTimers.push(setTimeout(() => {
+        hideDirectorPill();
+      }, 13000));
+    }, 500));
   }
 
   function executeAgentAction(action, starId) {
     if (!action || action === 'none') return;
-    if (action === 'blackout_star' || action === 'aim_star') {
-      if (action === 'blackout_star') {
+    cancelCinematicTour();
+
+    if (action === 'cinematic_tour') {
+      runCinematicTour(starId);
+    } else if (action === 'blackout_star' || action === 'aim_star' || action === 'weather_plan') {
+      if (action === 'blackout_star' || action === 'weather_plan') {
         state.blackout = true;
         if (state.minutes < 1160) {
           state.minutes = 1200;
@@ -1356,25 +1653,42 @@
         }
         syncLightLabels();
       }
-      const dt = getActiveDate();
-      const targetStar = SE.stars.find((s) => s.id === starId) || SE.stars.find((s) => s.id === 'capella') || SE.stars[3];
-      const pos = SE.position(targetStar, dt);
+      const pos = resolveStarPos(starId);
       state.selectedStarId = pos.id;
-      // Aim ~16° below the star so it floats dead-center in the visible upper sky above the translucent half-sheet Agent Dock!
-      flyTo(pos.az, SE.clamp(pos.alt - 16, 8, 52), 104);
+      // Aim ~16° below the star when Agent Dock is open so it floats dead-center in upper visible VR sky!
+      const pitchOffset = state.agentOpen ? 16 : 2;
+      flyTo(pos.az, SE.clamp(pos.alt - pitchOffset, 8, 54), 102, { cinematic: true, lockStarId: pos.id });
+      if (action === 'weather_plan') {
+        toast('阴雨/冬季 B 计划 · 360° 银河模拟已开启');
+      }
+    } else if (action === 'open_dome_star') {
+      if (state.minutes < 1160) {
+        state.minutes = 1200;
+        document.getElementById('time-slider').value = 1200;
+      }
+      const pos = resolveStarPos(starId);
+      state.selectedStarId = pos.id;
+      syncLightLabels();
+      closeAgentDock();
+      openSheet('dome');
     } else if (action === 'show_daylight') {
       state.minutes = 960; state.blackout = false;
       document.getElementById('time-slider').value = 960;
-      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
     } else if (action === 'show_bluehour') {
       state.minutes = 1115; state.blackout = false;
       document.getElementById('time-slider').value = 1115;
-      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
     } else if (action === 'toggle_night_vision') {
       setNightVision(true);
-    } else if (action === 'open_film') {
+    } else if (action === 'open_film_capture' || action === 'open_film') {
       closeAgentDock();
       openSheet('film');
+      if (action === 'open_film_capture') {
+        setTimeout(() => {
+          if (state.sheet === 'film') exportFilmCard();
+        }, 280);
+      }
     } else if (action === 'open_station_merch') {
       closeAgentDock();
       openSheet('station');
@@ -1395,14 +1709,20 @@
       openSheet('station');
       openStationSub('drama');
     }
+    syncStagePresets();
   }
 
   async function askXiaoXing(rawText) {
     const text = (rawText || '').trim();
     if (!text || state.agentBusy || !Agent) return;
+    cancelPendingSheetAction();
+    const myTurn = ++agentTurnSeq;
     if (!state.agentOpen) openAgentDock();
 
+    const sendBtn = document.getElementById('btn-agent-send');
     state.agentBusy = true;
+    if (sendBtn) sendBtn.disabled = true;
+    setAgentMood('thinking');
     dismissHint();
     appendAgentMessage('user', text);
     state.agentHistory.push({ role: 'user', text });
@@ -1410,36 +1730,56 @@
     const box = document.getElementById('agent-messages');
     const thinking = document.createElement('div');
     thinking.className = 'amsg assistant';
-    thinking.innerHTML = '<div class="amsg-bubble" style="opacity:0.7">小星正在感知 791m 观星台实时星历…</div>';
+    thinking.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在实算 40.88°N 星历与空间态 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
     box.appendChild(thinking);
-    box.scrollTop = box.scrollHeight;
+    scrollAgentToBottom();
 
-    const telemetry = buildTelemetry();
-    const res = await Agent.ask(text, telemetry, state.agentHistory, state.agentPersona);
-    thinking.remove();
+    try {
+      const telemetry = buildTelemetry();
+      const res = await Agent.ask(text, telemetry, state.agentHistory, state.agentPersona);
+      thinking.remove();
 
-    const tag = document.getElementById('agent-engine-tag');
-    if (tag) {
-      tag.textContent = res.engine === 'minimax' ? `${res.model || 'MiniMax-M4'} 实时` : '端侧星历 Agent';
-      tag.classList.toggle('is-live', res.engine === 'minimax');
-    }
-
-    appendAgentMessage('assistant', res.reply, {
-      actionLabel: res.actionLabel,
-      followups: res.followups
-    });
-    state.agentHistory.push({ role: 'assistant', text: res.reply });
-    if (state.agentVoice) Agent.speak(res.reply, true);
-
-    if (res.action && res.action !== 'none') {
-      // If opening a full sheet, give user 0.9s to read the bubble OR execute spatial actions immediately!
-      if (res.action.startsWith('open_')) {
-        setTimeout(() => executeAgentAction(res.action, res.starId), 850);
-      } else {
-        executeAgentAction(res.action, res.starId);
+      const tag = document.getElementById('agent-engine-tag');
+      if (tag) {
+        tag.textContent = res.engine === 'minimax' ? `${res.model || 'MiniMax-M4'} 实时` : '端侧星历 Agent';
+        tag.classList.toggle('is-live', res.engine === 'minimax');
       }
+
+      const nextMood = res.mood || (res.action && res.action !== 'none' ? 'casting' : 'happy');
+      setAgentMood(nextMood, nextMood === 'casting' ? 3800 : 2600);
+
+      appendAgentMessage('assistant', res.reply, {
+        toolSteps: res.toolSteps,
+        actionLabel: res.actionLabel,
+        followups: res.followups
+      });
+      state.agentHistory.push({ role: 'assistant', text: res.reply });
+      if (state.agentVoice) Agent.speak(res.reply, true);
+
+      if (res.action && res.action !== 'none') {
+        // Spatial & lighting actions fire immediately; sheet-opening actions wait 850ms and cancel cleanly if another question arrives!
+        if (res.action.startsWith('open_')) {
+          cancelPendingSheetAction();
+          const scheduledAction = res.action;
+          const scheduledStar = res.starId;
+          pendingSheetTimer = setTimeout(() => {
+            pendingSheetTimer = null;
+            if (myTurn === agentTurnSeq && state.agentOpen && !state.agentBusy) {
+              executeAgentAction(scheduledAction, scheduledStar);
+            }
+          }, 850);
+        } else {
+          executeAgentAction(res.action, res.starId);
+        }
+      }
+    } catch (_) {
+      thinking.remove();
+      setAgentMood('idle');
+      appendAgentMessage('assistant', '星历通道短暂波动，已为你切回 791m 端侧星历护航，可随时继续提问。');
+    } finally {
+      state.agentBusy = false;
+      if (sendBtn) sendBtn.disabled = false;
     }
-    state.agentBusy = false;
   }
 
   function openAgentDock(forceKids) {
@@ -1455,25 +1795,29 @@
     document.getElementById('agent-dock').hidden = false;
     document.getElementById('btn-open-agent').classList.add('hidden-orb');
     syncAgentEngineBadge();
+    syncStagePresets();
 
     const box = document.getElementById('agent-messages');
     if (box && box.children.length === 0) {
       const tel = buildTelemetry();
       const top = tel.topStars[0];
       const greet = state.agentPersona === 'kids'
-        ? `小朋友你好呀！我是住在 791 米观星台的「小星」✨ 今晚是${tel.moon.phaseName}（照度 ${tel.moon.illum}%），点下方按钮我就能帮你熄灯找亮星、带你做星空研学任务哦！`
-        : `你好！我是小梁前 791 米观星台的具身向导「小星」✨ 今晚实算为${tel.moon.phaseName}（照度 ${tel.moon.illum}% · 暗夜${tel.moon.grade}）${top ? `，此刻${top.dir}方高悬着 ${top.ly} 光年外的${top.name}` : ''}。你可以直接指挥我熄灯找星，或查民宿福利与研学课包。`;
+        ? `小朋友你好呀！我是住在 791 米观星台的「小星」✨ 今晚是${tel.moon.phaseName}（照度 ${tel.moon.illum}%），点下方「15秒星空导演秀」我就能帮你熄灯找亮星、带你做星空研学哦！`
+        : `你好！我是小梁前 791 米观星台的具身向导「小星」✨ 今晚实算为${tel.moon.phaseName}（照度 ${tel.moon.illum}% · 暗夜${tel.moon.grade}）${top ? `，此刻${top.dir}方高悬着 ${top.ly} 光年外的${top.name}` : ''}。点击下方「✦ 15秒星空导演秀」即可体验一键熄灯锁真星！`;
       appendAgentMessage('assistant', greet);
     }
   }
 
   function closeAgentDock() {
     state.agentOpen = false;
+    agentTurnSeq++;
+    cancelCinematicTour();
     const dock = document.getElementById('agent-dock');
     if (dock) dock.hidden = true;
     const orb = document.getElementById('btn-open-agent');
     if (orb) orb.classList.toggle('hidden-orb', state.sheet !== 'vr');
     if (Agent) Agent.speak('', false);
+    syncStagePresets();
   }
 
   function openStationSub(sub) {
@@ -1531,6 +1875,7 @@
     if (orb) orb.classList.toggle('hidden-orb', target !== 'vr' || state.agentOpen);
 
     if (target !== 'vr') {
+      cancelCinematicTour();
       hideFocusCard();
       if (state.agentOpen) {
         state.agentOpen = false;
@@ -1548,6 +1893,7 @@
     }
     if (target === 'window') renderRemoteWindow();
     if (target === 'station') openStationSub(state.stationSub);
+    syncStagePresets();
   }
 
   function setNightVision(on) {
@@ -1577,7 +1923,7 @@
       setNightVision(false); syncLightLabels(); openSheet('vr'); flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV);
     } else if (preset === 'agent') {
       setNightVision(false); openAgentDock();
-      askXiaoXing('熄灯看今晚银河，先找哪颗星？');
+      askXiaoXing('开启 15 秒星空导演秀');
     } else if (preset === 'station') {
       setNightVision(false); openSheet('station'); openStationSub('homestay');
     } else if (preset === 'dome') {
@@ -1646,13 +1992,13 @@
       gyro.autoPending = true;
       if (needsIOSPerm) {
         // iPhone Safari / WeChat: unmistakable 1-tap glowing pill (stays until tapped or user drags)
-        if (hintTxt) hintTxt.textContent = '轻点开启 360° 陀螺仪体感 · 举起手机环顾';
-        if (hintSub) hintSub.textContent = '也可直接划屏浏览 · 右上角「陀螺仪」随时可开关';
+        if (hintTxt) hintTxt.textContent = '轻点开启 360° 陀螺仪 · 举机环顾';
+        if (hintSub) hintSub.textContent = '划屏也能环顾 · 右上可随时开关';
       } else {
         // Android: activates automatically on first sensor tick (<50ms); graceful fallback if emulator/no-sensor
         if (hintBtn) hintBtn.classList.add('is-passive');
         if (hintTxt) hintTxt.textContent = '正在接入 360° 陀螺仪 · 转动手机环顾';
-        if (hintSub) hintSub.textContent = '也可同时划屏 · 右上角随时可开关陀螺仪';
+        if (hintSub) hintSub.textContent = '划屏也能环顾 · 右上可随时开关';
         setTimeout(() => {
           if (!state.gyroOn && !state.interacted) {
             gyro.autoPending = false;
@@ -1686,21 +2032,25 @@
 
     document.getElementById('time-slider').addEventListener('input', (e) => {
       dismissHint();
+      cancelCinematicTour();
       state.minutes = Number(e.target.value);
       if (state.blackout && state.minutes < 1140) state.blackout = false;
       syncLightLabels();
+      syncStagePresets();
     });
 
     document.querySelectorAll('.mark-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         dismissHint();
+        cancelCinematicTour();
         state.minutes = Number(btn.dataset.min);
         document.getElementById('time-slider').value = state.minutes;
         state.blackout = false;
         syncLightLabels();
-        if (state.minutes === 960) flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
-        else if (state.minutes === 1115) flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
-        else flyTo(BLACKOUT_YAW, 16, 106);
+        syncStagePresets();
+        if (state.minutes === 960) flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
+        else if (state.minutes === 1115) flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
+        else flyTo(BLACKOUT_YAW, 16, 106, { cinematic: true });
       });
     });
 
@@ -1740,17 +2090,19 @@
 
     document.getElementById('btn-blackout').addEventListener('click', () => {
       dismissHint();
+      cancelCinematicTour();
       state.blackout = !state.blackout;
       if (state.blackout && state.minutes < 1160) {
         state.minutes = 1200;
         document.getElementById('time-slider').value = 1200;
       }
       syncLightLabels();
+      syncStagePresets();
       if (state.blackout) {
-        flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV);
+        flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV, { cinematic: true });
         toast('木楼景观灯已一键全灭 · 进入零光污染观星态');
       } else {
-        flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+        flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
         toast('已恢复木楼 2200K 游览微光');
       }
     });
@@ -1796,7 +2148,47 @@
       document.getElementById('mm-url-input').value = cfg.apiUrl;
       document.getElementById('mm-model-input').value = cfg.model;
       document.getElementById('mm-key-input').value = cfg.apiKey;
+      const st = document.getElementById('mm-test-status');
+      if (st) {
+        st.className = 'mm-test-status';
+        st.textContent = cfg.apiKey ? '已配置本机 Key，可点击左侧按钮实测延迟' : '未填 Key 时为 0ms 端侧离线星历模式';
+      }
       document.getElementById('mm-config-modal').hidden = false;
+    });
+    document.getElementById('btn-mm-test').addEventListener('click', async (e) => {
+      if (!Agent) return;
+      const btn = e.currentTarget;
+      const st = document.getElementById('mm-test-status');
+      const overrideCfg = {
+        apiUrl: document.getElementById('mm-url-input').value.trim(),
+        model: document.getElementById('mm-model-input').value.trim(),
+        apiKey: document.getElementById('mm-key-input').value.trim()
+      };
+      btn.disabled = true;
+      if (st) {
+        st.className = 'mm-test-status is-busy';
+        st.textContent = '正在实测连通性与响应延迟...';
+      }
+      try {
+        const r = typeof Agent.testConnection === 'function'
+          ? await Agent.testConnection(overrideCfg)
+          : { ok: false, latencyMs: 0, message: '当前端侧模块未提供测速接口' };
+        if (st) {
+          const isLocalReady = r.mode === 'local';
+          st.className = `mm-test-status ${r.ok ? 'is-ok' : isLocalReady ? 'is-local' : 'is-err'}`;
+          const msg = r.message || (r.ok ? '连通成功' : '连通失败');
+          const needMs = typeof r.latencyMs === 'number' && r.latencyMs > 0 && !msg.includes('ms');
+          const prefix = r.ok ? '✓' : isLocalReady ? '✦' : '×';
+          st.textContent = `${prefix} ${msg}${needMs ? ` · ${r.latencyMs}ms` : ''}`;
+        }
+      } catch (_) {
+        if (st) {
+          st.className = 'mm-test-status is-err';
+          st.textContent = '× 网络异常 · 现场将自动 0ms 切端侧保底';
+        }
+      } finally {
+        btn.disabled = false;
+      }
     });
     document.getElementById('btn-close-mm-cfg').addEventListener('click', () => { document.getElementById('mm-config-modal').hidden = true; });
     document.getElementById('mm-config-modal').addEventListener('click', (e) => { if (e.target.id === 'mm-config-modal') e.target.hidden = true; });
@@ -1819,7 +2211,12 @@
       toast('已清除本机 Key，切回 100% 离线端侧引擎');
     });
     document.querySelectorAll('.agent-chip').forEach((chip) => {
-      chip.addEventListener('click', () => askXiaoXing(chip.dataset.ask));
+      chip.addEventListener('click', () => {
+        if (typeof chip.scrollIntoView === 'function') {
+          chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+        askXiaoXing(chip.dataset.ask);
+      });
     });
     document.getElementById('agent-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1854,18 +2251,35 @@
       if (!code) { toast('请输入联名码（体验码 THK-791）'); return; }
       state.homestayUnlocked = true;
       state.homestayCode = code;
+      const card = document.getElementById('homestay-card');
+      if (card) {
+        card.classList.remove('is-unlocked');
+        void card.offsetWidth;
+        card.classList.add('is-unlocked');
+      }
       const st = document.getElementById('homestay-status');
       st.classList.add('unlocked');
-      st.innerHTML = `<strong>✓ 已核销联名码 ${code}</strong>：住客权益生效！已为你解锁「35mm 联名民宿底片专属金印」与前台免费领取 1 张 35mm 光学透卡资格。`;
-      toast(`民宿码 ${code} 核销成功 · 已解锁 35mm 联名底片`);
+      st.innerHTML = `<strong>✦ 已核销联名码 ${code}</strong>：住客金印权益已生效！已解锁「35mm 联名金印边框底片」与前台免费领取 1 张 35mm 光学透卡资格。`;
+      const goFilmBtn = document.getElementById('btn-homestay-go-film');
+      if (goFilmBtn) goFilmBtn.hidden = false;
+      toast(`民宿码 ${code} 核销成功 · 已解锁 35mm 联名金印边框`);
+    });
+    document.getElementById('btn-homestay-go-film').addEventListener('click', () => {
+      openSheet('film');
+      toast('已载入汤河口民宿联名金印 35mm 暗房');
     });
     document.getElementById('btn-launch-kids-agent').addEventListener('click', () => {
       openAgentDock(true);
-      askXiaoXing('熄灯看今晚银河，先找哪颗星？');
+      askXiaoXing('开启 15 秒星空导演秀');
     });
     document.getElementById('btn-study-book').addEventListener('click', () => {
       const code = `EDU-${String(Date.now()).slice(-4)}`;
-      toast(`已生成研学团对接号 ${code}（含 41° 星盘+透卡+AI 小星科普包）`);
+      const box = document.getElementById('study-voucher');
+      if (box) {
+        box.hidden = false;
+        box.innerHTML = `<strong>✓ 研学教具包对接号已生成：${code}</strong><br />含北纬 41° 实体旋转星盘 + 35mm 光学透卡 + AI 小星科普模式（晴夜 A / 阴雨 360° 全景 B 计划全年可开课）。`;
+      }
+      toast(`已生成研学团对接号 ${code}`);
     });
 
     // Focus popover actions
@@ -1898,7 +2312,7 @@
       if (state.minutes < 1140) { state.minutes = 1200; document.getElementById('time-slider').value = 1200; }
       state.blackout = true; syncLightLabels();
       openSheet('vr');
-      flyTo(sel.az, SE.clamp(sel.alt, 10, 72), 92);
+      flyTo(sel.az, SE.clamp(sel.alt, 10, 72), 92, { cinematic: true, lockStarId: sel.id });
       setTimeout(() => showStarFocus(sel), 480);
     });
     document.getElementById('btn-claim-star').addEventListener('click', () => openSheet('film'));
@@ -1940,22 +2354,7 @@
       e.currentTarget.classList.toggle('active', state.filmReticle);
       renderFilmCard();
     });
-    document.getElementById('btn-export-png').addEventListener('click', () => {
-      const flash = document.getElementById('shutter-flash');
-      if (flash) {
-        flash.classList.add('pop');
-        requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('pop')));
-      }
-      const t0 = performance.now();
-      renderFilmCard();
-      const dataUrl = document.getElementById('film-canvas').toDataURL('image/png');
-      const ms = Math.max(1, Math.round(performance.now() - t0));
-      state.lastExportUrl = dataUrl;
-      document.getElementById('export-result-img').src = dataUrl;
-      document.getElementById('export-ms-tag').textContent = `暗房已出片 · 端侧本地耗时 ${ms}ms`;
-      document.getElementById('btn-share-native').hidden = !(navigator.share && navigator.canShare);
-      document.getElementById('export-modal').hidden = false;
-    });
+    document.getElementById('btn-export-png').addEventListener('click', exportFilmCard);
     document.getElementById('btn-close-export').addEventListener('click', () => { document.getElementById('export-modal').hidden = true; });
     document.getElementById('export-modal').addEventListener('click', (e) => { if (e.target.id === 'export-modal') e.target.hidden = true; });
     document.getElementById('btn-download-file').addEventListener('click', () => {
@@ -1989,11 +2388,15 @@
 
     // Query param deep links
     const initTab = params.get('tab');
+    const initDate = params.get('date');
     const initTime = params.get('time');
     const initNV = params.get('nv') === '1';
     const initBO = params.get('blackout') === '1';
     const initYaw = params.get('yaw');
     const initPitch = params.get('pitch');
+    if (initDate && /^\d{4}-\d{2}-\d{2}$/.test(initDate)) {
+      state.demoDate = initDate;
+    }
     if (initTime && /^\d{2}:\d{2}$/.test(initTime)) {
       const [hh, mm] = initTime.split(':').map(Number);
       state.minutes = SE.clamp(hh * 60 + mm, 960, 1380);
@@ -2031,6 +2434,7 @@
       state, vr, gyro, openSheet, setNightVision, applyPreset, flyTo,
       toggleGyroscope, deviceToLookVec, recalibrateGyroTo,
       openAgentDock, closeAgentDock, askXiaoXing, openStationSub,
+      runCinematicTour, cancelCinematicTour, exportFilmCard,
       gauge: SE.gauge, moonInfo: SE.moonInfo
     };
 
