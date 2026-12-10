@@ -94,15 +94,16 @@
     lastExportUrl: '',
     // Dynamic shooting stars
     meteors: [],
-    // V5 Living AI 小星 & Starlight Station state
+    // V5 Living 小星 & Starlight Station state
     agentOpen: false,
     agentPersona: 'visitor',
-    agentVoice: false,
+    agentVoice: true,
+    voiceEnabled: true,
     agentBusy: false,
     agentMood: 'idle',
     agentHistory: [],
     stationSub: 'merch',
-    merchChannel: '游客零售预订',
+    merchChannel: '现场自提',
     homestayUnlocked: false,
     homestayCode: ''
   };
@@ -116,6 +117,7 @@
   let moodRelaxTimer = null;
   let pendingSheetTimer = null;
   let agentTurnSeq = 0;
+  let brandTapTimes = [];
 
   let vr = null;
   let vrHitTargets = [];
@@ -305,8 +307,8 @@
 
       // 2. Real Bright Stars projected in 3D Sky!
       const placedLabels = [];
-      const maxLabelY = state.agentOpen ? overlayH * 0.48 : overlayH - 155;
-      const targetLockNdcY = state.agentOpen ? 0.36 : 0.06;
+      const maxLabelY = state.agentOpen ? overlayH * 0.54 : overlayH - 155;
+      const targetLockNdcY = state.agentOpen ? 0.30 : 0.06;
       const nowMs = nowSec * 1000;
 
       cachedSkyStars.forEach((s) => {
@@ -1453,13 +1455,80 @@
     });
   }
 
-  function syncAgentEngineBadge() {
-    const tag = document.getElementById('agent-engine-tag');
-    if (!tag || !Agent) return;
-    const live = Agent.hasLiveLLM();
+  function syncVoiceUI() {
+    const btn = document.getElementById('btn-agent-voice');
+    if (btn) {
+      btn.classList.toggle('active', state.agentVoice);
+      btn.setAttribute('aria-pressed', String(state.agentVoice));
+    }
+  }
+
+  function setSpeakingUI(speaking, activeBtn) {
+    const dock = document.getElementById('agent-dock');
+    const orb = document.getElementById('btn-open-agent');
+    if (dock) dock.classList.toggle('is-speaking', Boolean(speaking));
+    if (orb) orb.classList.toggle('is-speaking', Boolean(speaking));
+    document.querySelectorAll('[data-read-drama]').forEach((b) => {
+      b.classList.toggle('active', Boolean(speaking && activeBtn === b));
+    });
+  }
+
+  function unlockAgentAudio() {
+    if (Agent && typeof Agent.unlockAudio === 'function') {
+      try { Agent.unlockAudio(); } catch (_) {}
+    }
+  }
+
+  function stopAgentVoice() {
+    setSpeakingUI(false, null);
+    if (!Agent) return;
+    if (typeof Agent.stopVoice === 'function') {
+      try { Agent.stopVoice(); } catch (_) {}
+    } else if (typeof Agent.speak === 'function') {
+      try { Agent.speak('', false); } catch (_) {}
+    }
+  }
+
+  function playAgentVoice({ clipId = '', text = '', forceEnabled = false, activeBtn = null } = {}) {
+    if (!Agent) return;
+    const enabled = forceEnabled || state.agentVoice;
+    if (!enabled) {
+      stopAgentVoice();
+      return;
+    }
+    if (typeof Agent.playVoice === 'function') {
+      Agent.playVoice({
+        clipId,
+        text,
+        enabled: true,
+        onStart: () => setSpeakingUI(true, activeBtn),
+        onEnd: () => setSpeakingUI(false, null)
+      });
+    } else if (typeof Agent.speak === 'function') {
+      setSpeakingUI(true, activeBtn);
+      Agent.speak(text, true);
+      setTimeout(() => setSpeakingUI(false, null), Math.min(8000, Math.max(2200, (text || '').length * 180)));
+    }
+  }
+
+  function openHiddenStageModal() {
+    if (!Agent) return;
     const cfg = Agent.getConfig();
-    tag.textContent = live ? `${cfg.model || 'MiniMax-M4'} 实时` : '端侧星历 Agent';
-    tag.classList.toggle('is-live', live);
+    const urlInp = document.getElementById('mm-url-input');
+    const modelInp = document.getElementById('mm-model-input');
+    const keyInp = document.getElementById('mm-key-input');
+    const ttsInp = document.getElementById('mm-tts-input');
+    if (urlInp) urlInp.value = cfg.apiUrl || '';
+    if (modelInp) modelInp.value = cfg.model || '';
+    if (keyInp) keyInp.value = cfg.apiKey || '';
+    if (ttsInp) ttsInp.value = cfg.ttsUrl || '';
+    const st = document.getElementById('mm-test-status');
+    if (st) {
+      st.className = 'mm-test-status';
+      st.textContent = cfg.apiKey ? '已配置本机密钥，可点击左侧按钮实测延迟' : '未填密钥时自动使用 0ms 离线星历内核';
+    }
+    const modal = document.getElementById('mm-config-modal');
+    if (modal) modal.hidden = false;
   }
 
   function buildTelemetry() {
@@ -1477,6 +1546,7 @@
       moon,
       topStars,
       allStars,
+      selectedStarId: state.selectedStarId,
       blackout: state.blackout,
       nightVision: state.nightVision,
       homestayUnlocked: state.homestayUnlocked,
@@ -1499,53 +1569,28 @@
   function appendAgentMessage(role, text, opts = {}) {
     const box = document.getElementById('agent-messages');
     if (!box) return;
+
+    // Collapse the 3-pill starter strip as soon as the user begins conversing (zero stacked buttons!)
+    if (role === 'user') {
+      const chips = document.getElementById('agent-chips');
+      if (chips) chips.hidden = true;
+    }
+
     const wrap = document.createElement('div');
     wrap.className = `amsg ${role}`;
 
-    if (role === 'assistant' && Array.isArray(opts.toolSteps) && opts.toolSteps.length) {
-      const trace = document.createElement('div');
-      trace.className = 'amsg-trace';
-      opts.toolSteps.forEach((step, idx) => {
-        const row = document.createElement('div');
-        row.className = 'trace-step';
-        const delay = typeof step.delayMs === 'number' ? Math.min(step.delayMs, 360) : Math.min(idx * 95, 320);
-        row.style.setProperty('--step-delay', `${delay}ms`);
-
-        const icon = document.createElement('span');
-        icon.className = 'trace-icon';
-        icon.textContent = step.icon || '✦';
-        row.appendChild(icon);
-
-        const lbl = document.createElement('span');
-        lbl.className = 'trace-label';
-        lbl.textContent = step.label || step.tool || '空间工具';
-        row.appendChild(lbl);
-
-        if (step.detail) {
-          const sep = document.createElement('span');
-          sep.className = 'trace-sep';
-          sep.textContent = '·';
-          row.appendChild(sep);
-
-          const det = document.createElement('span');
-          det.className = 'trace-detail';
-          det.textContent = step.detail;
-          row.appendChild(det);
-        }
-
-        const chk = document.createElement('span');
-        chk.className = 'trace-check';
-        chk.textContent = '✓';
-        row.appendChild(chk);
-
-        trace.appendChild(row);
-      });
-      wrap.appendChild(trace);
-    } else if (opts.actionLabel) {
-      const tool = document.createElement('div');
-      tool.className = 'amsg-tool';
-      tool.textContent = `✦ ${opts.actionLabel}`;
-      wrap.appendChild(tool);
+    // Single whisper-thin champagne-gold action cue (replaces multi-line engineering trace box)
+    const rawCue = (opts.statusCue || opts.actionLabel || '').trim();
+    if (role === 'assistant' && rawCue) {
+      const cue = document.createElement('div');
+      cue.className = 'amsg-cue';
+      const dot = document.createElement('span');
+      dot.className = 'cue-dot';
+      const txt = document.createElement('span');
+      txt.textContent = rawCue.replace(/^[✦⚡◎◆]\s*/, '');
+      cue.appendChild(dot);
+      cue.appendChild(txt);
+      wrap.appendChild(cue);
     }
 
     const bubble = document.createElement('div');
@@ -1554,14 +1599,19 @@
     wrap.appendChild(bubble);
 
     if (role === 'assistant' && Array.isArray(opts.followups) && opts.followups.length) {
+      // Remove stale followup chips from earlier assistant replies so only the latest 2 actions stay crisp
+      box.querySelectorAll('.amsg-followups').forEach((old) => old.remove());
       const frow = document.createElement('div');
       frow.className = 'amsg-followups';
-      opts.followups.forEach((fq) => {
+      opts.followups.slice(0, 2).forEach((fq) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'afollow-btn';
         b.textContent = `${fq} ›`;
-        b.addEventListener('click', () => askXiaoXing(fq));
+        b.addEventListener('click', () => {
+          unlockAgentAudio();
+          askXiaoXing(fq);
+        });
         frow.appendChild(b);
       });
       wrap.appendChild(frow);
@@ -1584,13 +1634,13 @@
       flash.classList.add('pop');
       requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('pop')));
     }
-    const t0 = performance.now();
     renderFilmCard();
     const dataUrl = document.getElementById('film-canvas').toDataURL('image/png');
-    const ms = Math.max(1, Math.round(performance.now() - t0));
     state.lastExportUrl = dataUrl;
     document.getElementById('export-result-img').src = dataUrl;
-    document.getElementById('export-ms-tag').textContent = `暗房已出片 · 端侧本地耗时 ${ms}ms`;
+    document.getElementById('export-ms-tag').textContent = state.homestayUnlocked
+      ? '暗房已出片 · 民宿联名金印 35MM 底片'
+      : '暗房已出片 · 35MM 高清底片';
     document.getElementById('btn-share-native').hidden = !(navigator.share && navigator.canShare);
     document.getElementById('export-modal').hidden = false;
   }
@@ -1610,7 +1660,7 @@
     } else {
       flyTo(state.yaw + 8, Math.max(state.pitch + 6, 4), 106, { cinematic: true });
     }
-    showDirectorPill('✦ 15秒导演秀 · 蓝调微光 → 木楼总控全灭');
+    showDirectorPill('✦ 木楼灯光渐暗 · 正在寻找今夜亮星');
 
     // Stage 2 (500ms): Execute wood pavilion 一键全灭 + silky crane push to tonight's brightest star
     tourTimers.push(setTimeout(() => {
@@ -1622,16 +1672,16 @@
       syncLightLabels();
       const pos = resolveStarPos(starId);
       state.selectedStarId = pos.id;
-      const pitchOffset = state.agentOpen ? 16 : 2;
+      const pitchOffset = state.agentOpen ? 15 : 2;
       flyTo(pos.az, SE.clamp(pos.alt - pitchOffset, 8, 54), 100, { cinematic: true, lockStarId: pos.id });
-      showDirectorPill(`✦ 木楼已全灭 · 正在锁定 ${pos.name}`);
+      showDirectorPill(`✦ 已熄灭木楼灯光 · 锁定 ${pos.name}`);
 
       // Stage 3 (1550ms): Star locked with champagne-gold starburst pulse
       tourTimers.push(setTimeout(() => {
-        showDirectorPill(`✦ 已锁定 ${pos.name}（${pos.constName} · ${pos.ly} 光年）`);
+        showDirectorPill(`✦ 已锁定 ${pos.name} · ${pos.ly} 光年`);
       }, 1050));
 
-      // Stage 4 (13500ms): Gracefully conclude ambient director badge
+      // Stage 4 (13500ms): Gracefully conclude ambient sky cue pill
       tourTimers.push(setTimeout(() => {
         hideDirectorPill();
       }, 13000));
@@ -1655,11 +1705,10 @@
       }
       const pos = resolveStarPos(starId);
       state.selectedStarId = pos.id;
-      // Aim ~16° below the star when Agent Dock is open so it floats dead-center in upper visible VR sky!
-      const pitchOffset = state.agentOpen ? 16 : 2;
+      const pitchOffset = state.agentOpen ? 15 : 2;
       flyTo(pos.az, SE.clamp(pos.alt - pitchOffset, 8, 54), 102, { cinematic: true, lockStarId: pos.id });
       if (action === 'weather_plan') {
-        toast('阴雨/冬季 B 计划 · 360° 银河模拟已开启');
+        toast('阴雨全景漫游 · 360° 银河已点亮');
       }
     } else if (action === 'open_dome_star') {
       if (state.minutes < 1160) {
@@ -1699,8 +1748,6 @@
       openStationSub('homestay');
     } else if (action === 'open_station_study') {
       state.agentPersona = 'kids';
-      const pb = document.getElementById('btn-agent-persona');
-      if (pb) pb.classList.add('active');
       closeAgentDock();
       openSheet('station');
       openStationSub('study');
@@ -1715,9 +1762,10 @@
   async function askXiaoXing(rawText) {
     const text = (rawText || '').trim();
     if (!text || state.agentBusy || !Agent) return;
+    unlockAgentAudio();
     cancelPendingSheetAction();
     const myTurn = ++agentTurnSeq;
-    if (!state.agentOpen) openAgentDock();
+    if (!state.agentOpen) openAgentDock(false, true);
 
     const sendBtn = document.getElementById('btn-agent-send');
     state.agentBusy = true;
@@ -1730,7 +1778,7 @@
     const box = document.getElementById('agent-messages');
     const thinking = document.createElement('div');
     thinking.className = 'amsg assistant';
-    thinking.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在实算 40.88°N 星历与空间态 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
+    thinking.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在抬头看星空 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
     box.appendChild(thinking);
     scrollAgentToBottom();
 
@@ -1739,25 +1787,21 @@
       const res = await Agent.ask(text, telemetry, state.agentHistory, state.agentPersona);
       thinking.remove();
 
-      const tag = document.getElementById('agent-engine-tag');
-      if (tag) {
-        tag.textContent = res.engine === 'minimax' ? `${res.model || 'MiniMax-M4'} 实时` : '端侧星历 Agent';
-        tag.classList.toggle('is-live', res.engine === 'minimax');
-      }
-
       const nextMood = res.mood || (res.action && res.action !== 'none' ? 'casting' : 'happy');
       setAgentMood(nextMood, nextMood === 'casting' ? 3800 : 2600);
 
       appendAgentMessage('assistant', res.reply, {
-        toolSteps: res.toolSteps,
+        statusCue: res.statusCue,
         actionLabel: res.actionLabel,
         followups: res.followups
       });
       state.agentHistory.push({ role: 'assistant', text: res.reply });
-      if (state.agentVoice) Agent.speak(res.reply, true);
+
+      if (state.agentVoice) {
+        playAgentVoice({ clipId: res.voiceClip || '', text: res.reply });
+      }
 
       if (res.action && res.action !== 'none') {
-        // Spatial & lighting actions fire immediately; sheet-opening actions wait 850ms and cancel cleanly if another question arrives!
         if (res.action.startsWith('open_')) {
           cancelPendingSheetAction();
           const scheduledAction = res.action;
@@ -1775,36 +1819,37 @@
     } catch (_) {
       thinking.remove();
       setAgentMood('idle');
-      appendAgentMessage('assistant', '星历通道短暂波动，已为你切回 791m 端侧星历护航，可随时继续提问。');
+      appendAgentMessage('assistant', '山谷夜风轻吹，我还在 791 米木台上陪着你，随时可以继续问我。');
     } finally {
       state.agentBusy = false;
       if (sendBtn) sendBtn.disabled = false;
     }
   }
 
-  function openAgentDock(forceKids) {
-    if (forceKids) {
-      state.agentPersona = 'kids';
-      const pb = document.getElementById('btn-agent-persona');
-      if (pb) pb.classList.add('active');
-    }
+  function openAgentDock(forceKids, suppressWelcomeVoice) {
+    if (forceKids) state.agentPersona = 'kids';
     openSheet('vr');
     dismissHint();
     hideFocusCard();
     state.agentOpen = true;
     document.getElementById('agent-dock').hidden = false;
     document.getElementById('btn-open-agent').classList.add('hidden-orb');
-    syncAgentEngineBadge();
+    syncVoiceUI();
     syncStagePresets();
+
+    const chips = document.getElementById('agent-chips');
+    if (chips) chips.hidden = state.agentHistory.length > 0;
 
     const box = document.getElementById('agent-messages');
     if (box && box.children.length === 0) {
       const tel = buildTelemetry();
-      const top = tel.topStars[0];
       const greet = state.agentPersona === 'kids'
-        ? `小朋友你好呀！我是住在 791 米观星台的「小星」✨ 今晚是${tel.moon.phaseName}（照度 ${tel.moon.illum}%），点下方「15秒星空导演秀」我就能帮你熄灯找亮星、带你做星空研学哦！`
-        : `你好！我是小梁前 791 米观星台的具身向导「小星」✨ 今晚实算为${tel.moon.phaseName}（照度 ${tel.moon.illum}% · 暗夜${tel.moon.grade}）${top ? `，此刻${top.dir}方高悬着 ${top.ly} 光年外的${top.name}` : ''}。点击下方「✦ 15秒星空导演秀」即可体验一键熄灯锁真星！`;
+        ? '小朋友你好呀，我是住在山顶的小星✨ 要不要一起关灯找今晚最亮的星？'
+        : `你好呀，我是守在 791 米观星台的小星。今晚是${tel.moon.phaseName}，要不要为你熄灯看星？`;
       appendAgentMessage('assistant', greet);
+      if (!suppressWelcomeVoice && state.agentVoice) {
+        playAgentVoice({ clipId: 'welcome', text: greet });
+      }
     }
   }
 
@@ -1816,7 +1861,7 @@
     if (dock) dock.hidden = true;
     const orb = document.getElementById('btn-open-agent');
     if (orb) orb.classList.toggle('hidden-orb', state.sheet !== 'vr');
-    if (Agent) Agent.speak('', false);
+    stopAgentVoice();
     syncStagePresets();
   }
 
@@ -1842,7 +1887,9 @@
         <b>《${d.title}》</b>
         <p class="drama-script">${d.script}</p>
         <div class="drama-actions">
-          <button type="button" class="mini-pill" data-read-drama="${d.id}">🔊 小星试读片段</button>
+          <button type="button" class="mini-pill drama-play-btn" data-read-drama="${d.id}">
+            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" style="vertical-align:-1.5px;margin-right:3px;"><path d="M11 5.5 L6.5 9.5 H3.5 V14.5 H6.5 L11 18.5 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M15 9.2 C16.4 10.6 16.4 13.4 15 14.8 M17.8 6.8 C20.4 9.6 20.4 14.4 17.8 17.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>听小星讲这段
+          </button>
         </div>
       </div>
     `).join('');
@@ -1850,8 +1897,9 @@
       btn.addEventListener('click', () => {
         const d = Agent.DRAMAS.find((x) => x.id === btn.dataset.readDrama);
         if (!d) return;
-        Agent.speak(d.script, true);
-        toast(`小星正在试读《${d.title}》`);
+        const clipId = d.voiceClip || `drama_${d.id}`;
+        playAgentVoice({ clipId, text: d.script, forceEnabled: true, activeBtn: btn });
+        toast(`小星正在讲《${d.title}》`);
       });
     });
   }
@@ -1922,8 +1970,9 @@
       document.getElementById('time-slider').value = 1200;
       setNightVision(false); syncLightLabels(); openSheet('vr'); flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV);
     } else if (preset === 'agent') {
-      setNightVision(false); openAgentDock();
-      askXiaoXing('开启 15 秒星空导演秀');
+      unlockAgentAudio();
+      setNightVision(false); openAgentDock(false, true);
+      askXiaoXing('熄灯看星');
     } else if (preset === 'station') {
       setNightVision(false); openSheet('station'); openStationSub('homestay');
     } else if (preset === 'dome') {
@@ -1946,8 +1995,8 @@
     document.getElementById('hud-moon-text').textContent = `${moon.phaseName.slice(0, 2)} ${moon.illum}%`;
     if (!box) return;
     box.innerHTML =
-      res.map((r) => `<div>${r.name} (${r.en}): <b>${r.az.toFixed(1)}° / ${r.alt.toFixed(1)}°</b> <span class="gauge-ok">${r.passed ? 'PASS ✓' : 'FAIL'}</span></div>`).join('') +
-      `<div style="margin-top:4px;opacity:0.8">今晚月相：${moon.phaseName} (${moon.illum}%) · 暗夜${moon.grade}</div>`;
+      res.map((r) => `<div>${r.name} (${r.en}) · <b>${r.az.toFixed(1)}° / ${r.alt.toFixed(1)}°</b> <span class="gauge-ok">${r.passed ? '✓' : '—'}</span></div>`).join('') +
+      `<div style="margin-top:4px;opacity:0.82">今晚月相：${moon.phaseName} (${moon.illum}%) · 暗夜${moon.grade}</div>`;
   }
 
   // ==================== INIT ====================
@@ -2016,11 +2065,20 @@
       setTimeout(dismissHint, 5500);
     }
 
-    // Top HUD & Bottom Capsule controls
+    // Top HUD & Bottom Capsule controls (with discreet 5-tap stage host Easter egg on top-left brand pill!)
     document.getElementById('btn-reset-view').addEventListener('click', () => {
+      const now = Date.now();
+      brandTapTimes = brandTapTimes.filter((t) => now - t < 2500);
+      brandTapTimes.push(now);
+      if (brandTapTimes.length >= 5) {
+        brandTapTimes = [];
+        openHiddenStageModal();
+        toast('已进入内部云端引擎设置');
+        return;
+      }
       openSheet('vr');
       flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
-      toast('已复位 791m 观星台主视角');
+      if (brandTapTimes.length === 1) toast('已复位 791m 观星台视角');
     });
     document.getElementById('btn-open-window').addEventListener('click', () => {
       openSheet(state.sheet === 'window' ? 'vr' : 'window');
@@ -2127,33 +2185,25 @@
       });
     });
 
-    // V5 Living AI 小星 Dock & MiniMax Local Config Bindings
-    document.getElementById('btn-open-agent').addEventListener('click', () => openAgentDock());
+    // V5 Living 小星 Companion Dock & Hidden Stage Engine Config Bindings
+    document.getElementById('btn-open-agent').addEventListener('click', () => {
+      const box = document.getElementById('agent-messages');
+      const willPlayWelcomeNow = Boolean(box && box.children.length === 0 && state.agentVoice);
+      if (!willPlayWelcomeNow) unlockAgentAudio();
+      openAgentDock();
+    });
     document.getElementById('btn-close-agent').addEventListener('click', closeAgentDock);
-    document.getElementById('btn-agent-persona').addEventListener('click', (e) => {
-      state.agentPersona = state.agentPersona === 'kids' ? 'visitor' : 'kids';
-      e.currentTarget.classList.toggle('active', state.agentPersona === 'kids');
-      toast(state.agentPersona === 'kids' ? '已切换「小朋友星空科普」口吻' : '已切回「791m 观星向导」口吻');
-    });
-    document.getElementById('btn-agent-voice').addEventListener('click', (e) => {
+    document.getElementById('btn-agent-voice').addEventListener('click', () => {
       state.agentVoice = !state.agentVoice;
-      e.currentTarget.classList.toggle('active', state.agentVoice);
-      e.currentTarget.textContent = state.agentVoice ? '有声' : '静音';
-      if (!state.agentVoice && Agent) Agent.speak('', false);
-      toast(state.agentVoice ? '已开启小星中文语音播报' : '已切换为静音文字模式');
-    });
-    document.getElementById('btn-agent-cfg').addEventListener('click', () => {
-      if (!Agent) return;
-      const cfg = Agent.getConfig();
-      document.getElementById('mm-url-input').value = cfg.apiUrl;
-      document.getElementById('mm-model-input').value = cfg.model;
-      document.getElementById('mm-key-input').value = cfg.apiKey;
-      const st = document.getElementById('mm-test-status');
-      if (st) {
-        st.className = 'mm-test-status';
-        st.textContent = cfg.apiKey ? '已配置本机 Key，可点击左侧按钮实测延迟' : '未填 Key 时为 0ms 端侧离线星历模式';
+      state.voiceEnabled = state.agentVoice;
+      syncVoiceUI();
+      if (state.agentVoice) {
+        unlockAgentAudio();
+        toast('已开启小星语音播报');
+      } else {
+        stopAgentVoice();
+        toast('已切换为静音模式');
       }
-      document.getElementById('mm-config-modal').hidden = false;
     });
     document.getElementById('btn-mm-test').addEventListener('click', async (e) => {
       if (!Agent) return;
@@ -2162,7 +2212,8 @@
       const overrideCfg = {
         apiUrl: document.getElementById('mm-url-input').value.trim(),
         model: document.getElementById('mm-model-input').value.trim(),
-        apiKey: document.getElementById('mm-key-input').value.trim()
+        apiKey: document.getElementById('mm-key-input').value.trim(),
+        ttsUrl: (document.getElementById('mm-tts-input') ? document.getElementById('mm-tts-input').value.trim() : '')
       };
       btn.disabled = true;
       if (st) {
@@ -2172,7 +2223,7 @@
       try {
         const r = typeof Agent.testConnection === 'function'
           ? await Agent.testConnection(overrideCfg)
-          : { ok: false, latencyMs: 0, message: '当前端侧模块未提供测速接口' };
+          : { ok: false, latencyMs: 0, message: '当前模块未提供测速接口' };
         if (st) {
           const isLocalReady = r.mode === 'local';
           st.className = `mm-test-status ${r.ok ? 'is-ok' : isLocalReady ? 'is-local' : 'is-err'}`;
@@ -2184,7 +2235,7 @@
       } catch (_) {
         if (st) {
           st.className = 'mm-test-status is-err';
-          st.textContent = '× 网络异常 · 现场将自动 0ms 切端侧保底';
+          st.textContent = '× 网络异常 · 现场将自动 0ms 切回离线内核';
         }
       } finally {
         btn.disabled = false;
@@ -2197,21 +2248,21 @@
       Agent.saveConfig({
         apiUrl: document.getElementById('mm-url-input').value,
         model: document.getElementById('mm-model-input').value,
-        apiKey: document.getElementById('mm-key-input').value
+        apiKey: document.getElementById('mm-key-input').value,
+        ttsUrl: document.getElementById('mm-tts-input') ? document.getElementById('mm-tts-input').value : ''
       });
-      syncAgentEngineBadge();
       document.getElementById('mm-config-modal').hidden = true;
-      toast(Agent.hasLiveLLM() ? '已启用本机国内 MiniMax-M4 实时引擎' : '已切回端侧离线星历 Agent');
+      toast(Agent.hasLiveLLM() ? '已启用本机云端对话引擎' : '已切回离线星历内核');
     });
     document.getElementById('btn-mm-clear').addEventListener('click', () => {
       if (!Agent) return;
-      Agent.saveConfig({ apiKey: '', apiUrl: '', model: '' });
-      syncAgentEngineBadge();
+      Agent.saveConfig({ apiKey: '', apiUrl: '', model: '', ttsUrl: '' });
       document.getElementById('mm-config-modal').hidden = true;
-      toast('已清除本机 Key，切回 100% 离线端侧引擎');
+      toast('已清除本机密钥，切回离线内核');
     });
     document.querySelectorAll('.agent-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
+        unlockAgentAudio();
         if (typeof chip.scrollIntoView === 'function') {
           chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
         }
@@ -2220,6 +2271,7 @@
     });
     document.getElementById('agent-form').addEventListener('submit', (e) => {
       e.preventDefault();
+      unlockAgentAudio();
       const inp = document.getElementById('agent-input');
       const v = inp.value.trim();
       if (!v) return;
@@ -2243,12 +2295,12 @@
       const code = `ST-${String(Date.now()).slice(-4)}`;
       const box = document.getElementById('merch-voucher');
       box.hidden = false;
-      box.innerHTML = `<strong>✓ 预约凭证已生成：${code}</strong><br />通道：${state.merchChannel} · 凭此编号可在汤河口合作民宿前台或影都文创市集优先对接打样与试售。`;
-      toast(`已生成预约凭证 ${code}`);
+      box.innerHTML = `<strong>✓ 预约码 ${code}</strong><br />方式：${state.merchChannel} · 凭码于汤河口星光驿站或合作民宿前台领取。`;
+      toast(`已生成预约码 ${code}`);
     });
     document.getElementById('btn-verify-homestay').addEventListener('click', () => {
       const code = (document.getElementById('homestay-code-input').value || '').trim().toUpperCase();
-      if (!code) { toast('请输入联名码（体验码 THK-791）'); return; }
+      if (!code) { toast('请输入礼遇码（体验码 THK-791）'); return; }
       state.homestayUnlocked = true;
       state.homestayCode = code;
       const card = document.getElementById('homestay-card');
@@ -2259,27 +2311,33 @@
       }
       const st = document.getElementById('homestay-status');
       st.classList.add('unlocked');
-      st.innerHTML = `<strong>✦ 已核销联名码 ${code}</strong>：住客金印权益已生效！已解锁「35mm 联名金印边框底片」与前台免费领取 1 张 35mm 光学透卡资格。`;
+      st.innerHTML = `<strong>✦ 已解锁联名礼遇 ${code}</strong> · 35mm 金印底片已开启，并可于前台领取纪念透卡。`;
       const goFilmBtn = document.getElementById('btn-homestay-go-film');
       if (goFilmBtn) goFilmBtn.hidden = false;
-      toast(`民宿码 ${code} 核销成功 · 已解锁 35mm 联名金印边框`);
+      if (state.agentVoice) {
+        playAgentVoice({ clipId: 'homestay_gift', text: '欢迎入住汤河口联名小院！专属金印底片边框已经为你点亮，快拍一张今晚的星光纪念照吧。' });
+      } else {
+        unlockAgentAudio();
+      }
+      toast(`礼遇码 ${code} 已核销 · 金印底片已解锁`);
     });
     document.getElementById('btn-homestay-go-film').addEventListener('click', () => {
       openSheet('film');
-      toast('已载入汤河口民宿联名金印 35mm 暗房');
+      toast('已载入民宿联名 35mm 金印暗房');
     });
     document.getElementById('btn-launch-kids-agent').addEventListener('click', () => {
-      openAgentDock(true);
-      askXiaoXing('开启 15 秒星空导演秀');
+      unlockAgentAudio();
+      openAgentDock(true, true);
+      askXiaoXing('带小朋友听个星空故事');
     });
     document.getElementById('btn-study-book').addEventListener('click', () => {
       const code = `EDU-${String(Date.now()).slice(-4)}`;
       const box = document.getElementById('study-voucher');
       if (box) {
         box.hidden = false;
-        box.innerHTML = `<strong>✓ 研学教具包对接号已生成：${code}</strong><br />含北纬 41° 实体旋转星盘 + 35mm 光学透卡 + AI 小星科普模式（晴夜 A / 阴雨 360° 全景 B 计划全年可开课）。`;
+        box.innerHTML = `<strong>✓ 亲子观星预约号 ${code}</strong><br />含北纬 41° 旋转星盘、35mm 星空透卡与小星伴游，晴雨皆可开启。`;
       }
-      toast(`已生成研学团对接号 ${code}`);
+      toast(`已生成预约号 ${code}`);
     });
 
     // Focus popover actions
@@ -2420,13 +2478,15 @@
     state.curWDay = initW.day; state.curWBlue = initW.blue; state.curWNight = initW.night; state.curNV = initNV ? 1 : 0;
 
     syncLightLabels();
+    syncVoiceUI();
     setNightVision(initNV);
     openSheet(initTab || 'vr');
     const initSub = params.get('sub');
     if (initTab === 'station' && initSub) openStationSub(initSub);
     if (params.get('agent') === '1') {
-      openAgentDock(params.get('kids') === '1');
-      if (params.get('ask')) askXiaoXing(params.get('ask'));
+      const initAsk = params.get('ask');
+      openAgentDock(params.get('kids') === '1', Boolean(initAsk));
+      if (initAsk) askXiaoXing(initAsk);
     }
     startRenderLoop();
 
@@ -2435,6 +2495,7 @@
       toggleGyroscope, deviceToLookVec, recalibrateGyroTo,
       openAgentDock, closeAgentDock, askXiaoXing, openStationSub,
       runCinematicTour, cancelCinematicTour, exportFilmCard,
+      openHiddenStageModal, playAgentVoice, stopAgentVoice,
       gauge: SE.gauge, moonInfo: SE.moonInfo
     };
 

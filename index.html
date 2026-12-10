@@ -21,17 +21,17 @@
           <div class="mascot-sprite"></div>
         </div>
         <div>
-          <div class="pitch-eyebrow">STAR TRACE · 360° VR OBSERVATORY</div>
+          <div class="pitch-eyebrow">STAR TRACE · 360° OBSERVATORY</div>
           <h1 class="pitch-title">星迹 · 银河谷</h1>
         </div>
       </div>
 
       <p class="pitch-desc">
-        怀柔汤河口镇小梁前 791m 观星台软硬一体 360° 全景数字中枢。集 3D 矩阵陀螺仪全景、「观星一键全灭」、活体「AI 小星」具身空间 Agent、40.88°N 星盘、35mm 底片冲印与「星光驿站」（文创/民宿联名/科普研学/微剧场）于一码。断网离线可用。
+        北京怀柔汤河口镇小梁前 791m 观星台 360° 沉浸数字空间。将蓝调星幕、「一键全灭」、星空伙伴「小星」、40.88°N 天穹星盘、35mm 星光底片与「星光驿站」凝于一码，离线亦可漫游。
       </p>
 
       <div class="stage-section">
-        <div class="stage-label">决赛快捷场景切换</div>
+        <div class="stage-label">沉浸场景切换</div>
         <div class="stage-grid">
           <button class="stage-btn active" data-preset="bluehour">
             <b>蓝调星幕 · 360°</b>
@@ -42,32 +42,32 @@
             <span>木楼零出光 · 40.88° 真星空</span>
           </button>
           <button class="stage-btn stage-btn-hero" data-preset="agent">
-            <b>✦ AI 小星 · 15秒导演秀</b>
-            <span>多步星历工具链 · 熄灯锁真星</span>
+            <b>✦ 小星 · 熄灯看星</b>
+            <span>一句话熄灯 · 镜头锁定亮星</span>
           </button>
           <button class="stage-btn" data-preset="station">
-            <b>星光驿站 · 一码闭环</b>
-            <span>文创 / 民宿联名 / 研学 / 微剧</span>
+            <b>星光驿站 · 一码礼遇</b>
+            <span>星空好物 / 民宿礼遇 / 亲子 / 故事</span>
           </button>
           <button class="stage-btn" data-preset="dome">
             <b>暗夜红光星盘</b>
-            <span>DarkSky 红琥珀 · 惯性旋盘</span>
+            <span>红琥珀护眼 · 惯性旋盘</span>
           </button>
           <button class="stage-btn" data-preset="film">
-            <b>35mm 暗房冲印</b>
-            <span>直采 VR 取景 · 联名金印存图</span>
+            <b>35mm 星光暗房</b>
+            <span>直采全景视角 · 留存联名底片</span>
           </button>
         </div>
       </div>
 
       <div class="stage-section">
-        <div class="stage-label">端侧天文自检（40.88°N, 116.53°E）</div>
-        <div class="gauge-box" id="stage-gauge">校验中...</div>
+        <div class="stage-label">北纬 40.88° 星空校准</div>
+        <div class="gauge-box" id="stage-gauge">校准中...</div>
       </div>
 
       <div class="stage-footnote">
-        北京时序拓扑科技有限公司 · 汤河口银河谷 AI 交互原型<br />
-        零外部 CDN 依赖 · 微信与手机浏览器扫码全屏直入 360° 全景。
+        北京时序拓扑 · 汤河口小梁前 791m 观星台<br />
+        手机扫码全屏直入 360° 沉浸全景。
       </div>
     </aside>
 
@@ -107,7 +107,7 @@
                 <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="8.5" ry="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 3.5 V20.5" stroke="currentColor" stroke-width="1.2" opacity="0.7"/></svg>
                 <span id="gyro-label">陀螺仪</span>
               </button>
-              <button class="hud-pill" id="btn-night-vision" title="切换 DarkSky 暗夜红光护眼模式">
+              <button class="hud-pill" id="btn-night-vision" title="切换暗夜红光护眼模式">
                 <span class="nv-dot"></span>
                 <span id="nv-label">红光</span>
               </button>
@@ -120,13 +120,13 @@
             <span class="phase-pill" id="vr-phase-pill">蓝调星幕</span>
           </div>
 
-          <!-- Restrained Director Show Live Status Pill (only visible during cinematic_tour) -->
+          <!-- Restrained Sky Cue Pill (only visible during smooth star-gaze choreography) -->
           <div class="director-pill" id="director-pill" hidden aria-live="polite">
             <span class="director-dot"></span>
-            <span id="director-pill-text">✦ 星空导演秀进行中</span>
+            <span id="director-pill-text">✦ 木楼灯光渐暗 · 正在寻找今夜亮星</span>
           </div>
 
-          <!-- Smart Interactive Gyroscope / Gesture Pill (1-tap enables iOS Gyroscope; auto-status on Android) -->
+          <!-- Smart Interactive Gyroscope / Gesture Pill -->
           <div class="vr-hint-wrap" id="vr-hint-wrap">
             <button type="button" class="vr-hint" id="vr-hint">
               <span class="hint-dot"></span>
@@ -135,15 +135,15 @@
             <div class="vr-hint-sub" id="vr-hint-sub">划屏也能环顾 · 右上可随时开关</div>
           </div>
 
-          <!-- Floating Living AI 小星 Orb (non-intrusive right-edge anchor) -->
-          <button type="button" class="agent-orb" id="btn-open-agent" data-mood="idle" title="唤醒活体 AI 小星星空向导">
+          <!-- Floating Living 小星 Companion Orb -->
+          <button type="button" class="agent-orb" id="btn-open-agent" data-mood="idle" title="唤醒星空伙伴小星">
             <span class="orb-aura" aria-hidden="true"></span>
             <span class="mascot-badge orb-mascot"><span class="mascot-sprite"></span></span>
             <span class="orb-label">问小星</span>
           </button>
 
-          <!-- Translucent Lower-Half AI 小星 Embodied Spatial Agent Dock (upper ~51% 360° VR stays LIVE!) -->
-          <section class="agent-dock" id="agent-dock" data-mood="idle" hidden aria-label="AI 小星具身向导">
+          <!-- Serene Lower-Half 小星 Embodied Companion Dock (upper ~56% 360° VR stays LIVE!) -->
+          <section class="agent-dock" id="agent-dock" data-mood="idle" hidden aria-label="小星星空向导">
             <div class="agent-head">
               <div class="agent-id">
                 <span class="agent-mascot-shell" id="agent-mascot-shell">
@@ -153,39 +153,37 @@
                 </span>
                 <div class="agent-id-meta">
                   <div class="agent-title-row">
-                    <b>AI 小星</b>
-                    <span class="agent-engine-tag" id="agent-engine-tag">端侧星历 Agent</span>
+                    <b>小星</b>
+                    <span class="voice-eq" id="agent-voice-eq" aria-hidden="true"><i></i><i></i><i></i></span>
                   </div>
-                  <small id="agent-subtitle">791m 具身向导 · 控灯寻星</small>
+                  <small id="agent-subtitle">791m 星空向导</small>
                 </div>
               </div>
               <div class="agent-head-actions">
-                <button type="button" class="mini-pill" id="btn-agent-persona" title="切换向导或儿童科普口吻">科普</button>
-                <button type="button" class="mini-pill" id="btn-agent-voice" title="开启或静音语音播报">静音</button>
-                <button type="button" class="mini-pill" id="btn-agent-cfg" title="连接 MiniMax-M4 实时大模型">API</button>
+                <button type="button" class="icon-circle-btn active" id="btn-agent-voice" aria-label="开关语音播报" aria-pressed="true" title="开启或静音语音播报">
+                  <svg class="icon-vol-off" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 5.5 L6.5 9.5 H3.5 V14.5 H6.5 L11 18.5 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  <svg class="icon-vol-on" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 5.5 L6.5 9.5 H3.5 V14.5 H6.5 L11 18.5 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15 9.2 C16.4 10.6 16.4 13.4 15 14.8 M17.8 6.8 C20.4 9.6 20.4 14.4 17.8 17.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
                 <button type="button" class="icon-close" id="btn-close-agent" aria-label="关闭小星">✕</button>
               </div>
             </div>
 
             <div class="agent-messages" id="agent-messages"></div>
 
+            <!-- Clean 3-pill starter bar (auto-collapses cleanly once conversation starts!) -->
             <div class="agent-chips" id="agent-chips">
-              <button type="button" class="agent-chip chip-hero" id="btn-cinematic-tour" data-ask="开启 15 秒星空导演秀">✦ 15秒星空导演秀</button>
-              <button type="button" class="agent-chip" data-ask="熄灯看今晚银河，先找哪颗星？">✦ 熄灯找今晚最亮星</button>
-              <button type="button" class="agent-chip" data-ask="阴天或冬天看不到星怎么办？">✦ 阴雨 B 计划</button>
-              <button type="button" class="agent-chip" data-ask="带小朋友来研学怎么玩？">✦ 亲子科普研学</button>
-              <button type="button" class="agent-chip" data-ask="住汤河口民宿怎么领透卡？">✦ 民宿联名福利</button>
-              <button type="button" class="agent-chip" data-ask="讲个《星迹》小剧场故事">✦ 《星迹》微剧故事</button>
-              <button type="button" class="agent-chip" data-ask="这套文创怎么买、多少钱？">✦ 文创价格</button>
+              <button type="button" class="agent-chip chip-hero" id="btn-cinematic-tour" data-ask="熄灯看星">✦ 熄灯看星</button>
+              <button type="button" class="agent-chip" data-ask="今夜适合看什么星？">今夜看什么</button>
+              <button type="button" class="agent-chip" data-ask="带小朋友听个星空故事">亲子听故事</button>
             </div>
 
             <form class="agent-form" id="agent-form">
-              <input type="text" id="agent-input" placeholder="问小星星空、研学、民宿或指挥控灯..." autocomplete="off" />
+              <input type="text" id="agent-input" placeholder="想看哪颗星，或让我帮你熄灯…" autocomplete="off" />
               <button type="submit" class="agent-send" id="btn-agent-send">发送</button>
             </form>
           </section>
 
-          <!-- Contextual Floating Pin / Star Focus Card (appears only when user taps a 3D star or landmark) -->
+          <!-- Contextual Floating Pin / Star Focus Card -->
           <div class="focus-card" id="focus-card" hidden>
             <div class="focus-body">
               <div class="focus-kicker" id="focus-kicker">御夫座 · 距地球 42.9 光年</div>
@@ -285,7 +283,7 @@
                   </div>
                   <p class="tel-guide" id="tel-guide"></p>
                   <div class="tel-cta-row">
-                    <button class="ghost-action-btn" id="btn-aim-star-vr">在 VR 中定位</button>
+                    <button class="ghost-action-btn" id="btn-aim-star-vr">在全景中定位</button>
                     <button class="primary-cta compact-cta" id="btn-claim-star">冲印 35mm 星光底片 ✦</button>
                   </div>
                 </div>
@@ -299,7 +297,7 @@
               <div class="sheet-grabber"></div>
               <div class="sheet-head">
                 <div>
-                  <div class="micro-tag">35MM 星光暗房 · 端侧实时出片</div>
+                  <div class="micro-tag">35MM 星光暗房 · 实时冲印</div>
                   <h3>35mm 星光底片</h3>
                 </div>
                 <div class="sheet-head-actions">
@@ -319,9 +317,9 @@
 
                 <div class="glass-card film-controls">
                   <div class="ctrl-row">
-                    <span class="ctrl-label">底片画面（默认直采你刚才瞄准的 360° VR 视角）</span>
+                    <span class="ctrl-label">底片画面（默认定格当前 360° 视角）</span>
                     <div class="chip-row scroll-x" id="photo-source-chips">
-                      <button class="chip active" data-photo="vr_live">当前 VR 取景</button>
+                      <button class="chip active" data-photo="vr_live">当前全景</button>
                       <button class="chip" data-photo="night_v3_02">真银河夜景</button>
                       <button class="chip" data-photo="blue_v3_01">星幕木楼</button>
                       <button class="chip" data-photo="trail_v3_04">星芒石阶</button>
@@ -362,7 +360,7 @@
               <div class="sheet-grabber"></div>
               <div class="sheet-head">
                 <div>
-                  <div class="micro-tag">离园复扫 · 北京时间实时</div>
+                  <div class="micro-tag">小梁前 791M · 实时星况</div>
                   <h3>此刻的小梁前 &amp; 7 日月相</h3>
                 </div>
                 <button class="icon-close" data-close-sheet aria-label="关闭">✕</button>
@@ -373,7 +371,7 @@
                   <div class="moon-left">
                     <canvas id="moon-phase-canvas" width="96" height="96"></canvas>
                     <div>
-                      <div class="micro-label">今晚 22:00 月相与暗夜适宜度（端侧实算）</div>
+                      <div class="micro-label">今晚 22:00 月相与暗夜星况</div>
                       <div class="moon-title-row">
                         <b id="moon-phase-name">残月</b>
                         <span class="moon-badge" id="moon-grade-badge">暗夜极佳</span>
@@ -388,11 +386,11 @@
                 <div class="glass-card remote-hero-card">
                   <div class="remote-clock-row">
                     <div>
-                      <div class="micro-label" id="remote-date-str">2026-12-07 · BEIJING CST</div>
+                      <div class="micro-label" id="remote-date-str">2026-12-10 · BEIJING CST</div>
                       <div class="remote-big-clock" id="remote-clock">22:35</div>
                     </div>
                     <div class="remote-status-box">
-                      <div class="remote-index-label">北纬 40.88° 实算状态</div>
+                      <div class="remote-index-label">北纬 40.88° 此刻天穹</div>
                       <div class="remote-index-val" id="remote-sky-state">此刻暗夜清透 · 适宜观星</div>
                     </div>
                   </div>
@@ -409,148 +407,147 @@
                   </div>
                   <div class="trail-steps">
                     <div class="trail-step"><span class="t-num">01</span><div><b>沿山导视 · 半环星门</b><p>原位保留五处法定去向，向右 130m 直达大美汤河观星台</p></div></div>
-                    <div class="trail-step"><span class="t-num">02</span><div><b>130m 流光星芒石阶</b><p>8 支太阳能星芒投影柱 + 2200K 低位踏步暖光 + 星星距离路标</p></div></div>
-                    <div class="trail-step"><span class="t-num">03</span><div><b>791m 银河星幕观星台</b><p>左廊晶石星幕 × 1.2m 珠光《星迹》 × 木楼总控「一键全灭」</p></div></div>
+                    <div class="trail-step"><span class="t-num">02</span><div><b>130m 流光星芒石阶</b><p>8 支太阳能星芒投影柱 · 2200K 暖光踏步 · 星距路标</p></div></div>
+                    <div class="trail-step"><span class="t-num">03</span><div><b>791m 银河星幕观星台</b><p>左廊晶石星幕 × 1.2m 珠光《星迹》 × 观星一键全灭</p></div></div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- ==================== FLOATING SHEET 4: STARLIGHT STATION (MERCH / HOMESTAY / STUDY / DRAMA) ==================== -->
+          <!-- ==================== FLOATING SHEET 4: STARLIGHT STATION (CURATED CULTURAL CONCIERGE) ==================== -->
           <div class="sheet-backdrop" id="sheet-station" hidden>
             <div class="sheet-panel">
               <div class="sheet-grabber"></div>
               <div class="sheet-head">
                 <div>
-                  <div class="micro-tag">软硬一体 · 汤河口一码变现中枢</div>
-                  <h3>银河谷星光驿站</h3>
+                  <div class="micro-tag">汤河口 · 小梁前 791M</div>
+                  <h3>星光驿站</h3>
                 </div>
                 <button class="icon-close" data-close-sheet aria-label="关闭">✕</button>
               </div>
 
               <div class="station-subtabs" role="tablist">
-                <button type="button" class="stab-btn active" data-sub="merch">实体文创</button>
-                <button type="button" class="stab-btn" data-sub="homestay">民宿联名</button>
-                <button type="button" class="stab-btn" data-sub="study">科普研学</button>
-                <button type="button" class="stab-btn" data-sub="drama">IP 微剧场</button>
+                <button type="button" class="stab-btn active" data-sub="merch">星空好物</button>
+                <button type="button" class="stab-btn" data-sub="homestay">民宿礼遇</button>
+                <button type="button" class="stab-btn" data-sub="study">亲子观星</button>
+                <button type="button" class="stab-btn" data-sub="drama">星空故事</button>
               </div>
 
               <div class="sheet-scroll">
-                <!-- Sub 1: Physical Merch -->
+                <!-- Sub 1: Starlight Keepsakes -->
                 <div class="station-pane" id="spane-merch">
                   <div class="station-hero-img">
-                    <img src="./assets/v5_merch_board.jpg" alt="星迹银河谷实体文创三件套" />
-                    <span class="station-img-badge">35mm 透卡三层白墨印刷稿已就绪</span>
+                    <img src="./assets/v5_merch_board.jpg" alt="星迹银河谷星空好物三件套" />
+                    <span class="station-img-badge">汤河口限定 · 观星台纪念物</span>
                   </div>
                   <div class="merch-list">
                     <div class="merch-item">
                       <div>
-                        <b>35mm 建筑光学透卡</b>
-                        <p>引流爆款 &amp; 民宿入住伴手礼 · 印公网整合码</p>
+                        <b>35mm 星空透卡</b>
+                        <p>举卡借景，定格木楼银河</p>
                       </div>
                       <span class="merch-price">¥28–38</span>
                     </div>
                     <div class="merch-item">
                       <div>
                         <b>北纬 41° 旋转星盘</b>
-                        <p>黄铜铆钉校准 · 亲子与学校科普实操教具</p>
+                        <p>黄铜铆钉，手转认星</p>
                       </div>
                       <span class="merch-price">¥58–68</span>
                     </div>
                     <div class="merch-item">
                       <div>
-                        <b>星空三件套礼盒</b>
-                        <p>含 90mm 珠光《星迹》压重摆件 · 影都零售</p>
+                        <b>《星迹》星光礼盒</b>
+                        <p>含 90mm 珠光《星迹》摆件</p>
                       </div>
                       <span class="merch-price">¥128–168</span>
                     </div>
                   </div>
-                  <div class="glass-card">
-                    <div class="ctrl-label">选择合作 / 预订通道（演示端侧即时生成凭证）</div>
-                    <div class="chip-row" id="merch-channel-chips" style="margin-top:6px;">
-                      <button type="button" class="chip active" data-chan="游客零售预订">游客零售</button>
-                      <button type="button" class="chip" data-chan="汤河口民宿批采(7:3)">民宿批采 7:3</button>
-                      <button type="button" class="chip" data-chan="学校/机构研学团购">研学团购</button>
+                  <div class="glass-card station-action-card">
+                    <div class="chip-row" id="merch-channel-chips">
+                      <button type="button" class="chip active" data-chan="现场自提">现场自提</button>
+                      <button type="button" class="chip" data-chan="民宿礼遇">民宿礼遇</button>
+                      <button type="button" class="chip" data-chan="研学团体">研学团体</button>
                     </div>
-                    <button type="button" class="primary-cta compact-cta" id="btn-merch-reserve" style="margin-top:10px;">生成汤河口星光预约凭证 ✦</button>
+                    <button type="button" class="primary-cta compact-cta" id="btn-merch-reserve">预约汤河口星光好物 ✦</button>
                     <div class="voucher-box" id="merch-voucher" hidden></div>
                   </div>
                 </div>
 
-                <!-- Sub 2: Homestay Co-Branding -->
+                <!-- Sub 2: Homestay Privileges -->
                 <div class="station-pane" id="spane-homestay" hidden>
                   <div class="station-hero-img">
                     <img src="./assets/v5_homestay.jpg" alt="汤河口精品民宿露台透卡联名实景" />
-                    <span class="station-img-badge">汤河口联名民宿 · 住客零费用获客闭环</span>
+                    <span class="station-img-badge">汤河口合作民宿 · 住客专属礼遇</span>
                   </div>
                   <div class="glass-card hs-card" id="homestay-card">
-                    <div class="micro-label">住客房卡联名码核销演示（体验码：THK-791）</div>
+                    <div class="micro-label">输入民宿房卡礼遇码（体验码 THK-791）</div>
                     <div class="hs-input-row">
-                      <input type="text" id="homestay-code-input" value="THK-791" placeholder="输入民宿联名码" />
-                      <button type="button" class="focus-cta" id="btn-verify-homestay">立即核销</button>
+                      <input type="text" id="homestay-code-input" value="THK-791" placeholder="输入礼遇码" />
+                      <button type="button" class="focus-cta" id="btn-verify-homestay">核销礼遇</button>
                     </div>
-                    <div class="hs-status" id="homestay-status">未核销：核销后立即解锁「汤河口联名民宿 · 住客尊享」35mm 联名金印底片与免费领透卡凭证。</div>
-                    <button type="button" class="primary-cta compact-cta hs-go-film-btn" id="btn-homestay-go-film" hidden>立即冲印民宿联名 35mm 金印底片 ✦</button>
+                    <div class="hs-status" id="homestay-status">核销后解锁「汤河口民宿联名」35mm 金印底片，并可于前台领取纪念透卡。</div>
+                    <button type="button" class="primary-cta compact-cta hs-go-film-btn" id="btn-homestay-go-film" hidden>冲印联名 35mm 金印底片 ✦</button>
                   </div>
                   <div class="glass-card">
-                    <div class="trail-mini-head" style="margin-bottom:6px;">为什么汤河口民宿愿意联动？</div>
-                    <p class="station-copy">1. <strong>帮民宿留过夜</strong>：解决晚饭后缺夜间标杆体验的痛点，提升小院房价与复购。<br />2. <strong>帮我们免费获客</strong>：民宿低价批采透卡送住客（或前台 7:3 代销分润），零广告投流直达高价值过夜客。</p>
+                    <div class="trail-mini-head" style="margin-bottom:5px;">山谷夜宿 · 抬眼见银河</div>
+                    <p class="station-copy">入住汤河口合作民宿，凭房卡礼遇码可免费领取 35mm 星空透卡并解锁金印底片，把这一夜的燕山星光带回家。</p>
                   </div>
                 </div>
 
-                <!-- Sub 3: Youth & Family Astronomy Study Tour -->
+                <!-- Sub 3: Family Stargazing -->
                 <div class="station-pane" id="spane-study" hidden>
                   <div class="station-hero-img">
-                    <img src="./assets/v5_study.jpg" alt="亲子家庭与青少年星空科普研学实景" />
-                    <span class="station-img-badge">晴夜 A 计划 + 阴雨 360° 全景 B 计划 · 全年可开课</span>
+                    <img src="./assets/v5_study.jpg" alt="亲子家庭山顶星空观星实景" />
+                    <span class="station-img-badge">晴夜观真星 · 阴雨全景漫游</span>
                   </div>
                   <div class="glass-card">
                     <div class="trail-head-row" style="margin-bottom:8px;">
-                      <span class="trail-mini-head">北纬 40.88° 银河谷 3 步研学任务卡</span>
-                      <span class="moon-badge">¥98–168 / 套</span>
+                      <span class="trail-mini-head">791m 亲子观星三步打卡</span>
+                      <span class="moon-badge">¥98–168 / 组</span>
                     </div>
                     <div class="study-tasks" id="study-tasks">
-                      <label class="study-task"><input type="checkbox" checked /><span><b>01 坡脚辨方向</b>：识别半环星门五处实测方位与海拔</span></label>
-                      <label class="study-task"><input type="checkbox" /><span><b>02 石阶读光年</b>：沿 130m 路标计算五车二 42.9 光年之旅</span></label>
-                      <label class="study-task"><input type="checkbox" /><span><b>03 山顶实操认星</b>：手转 41° 星盘 + 冲印 35mm 研学结业底片</span></label>
+                      <label class="study-task"><input type="checkbox" checked /><span><b>01 坡脚辨方向</b>：在半环星门认出山谷五处去向</span></label>
+                      <label class="study-task"><input type="checkbox" /><span><b>02 石阶数光年</b>：沿 130m 星芒石阶走过五车二 42.9 光年</span></label>
+                      <label class="study-task"><input type="checkbox" /><span><b>03 山顶转星盘</b>：手转 41° 星盘，冲印 35mm 纪念底片</span></label>
                     </div>
                     <div class="tel-cta-row" style="margin-top:10px;">
-                      <button type="button" class="ghost-action-btn" id="btn-launch-kids-agent">唤起小星科普模式</button>
-                      <button type="button" class="primary-cta compact-cta" id="btn-study-book">机构/学校教具包对接 ✦</button>
+                      <button type="button" class="ghost-action-btn" id="btn-launch-kids-agent">听小星讲星空</button>
+                      <button type="button" class="primary-cta compact-cta" id="btn-study-book">预约亲子观星包 ✦</button>
                     </div>
                     <div class="voucher-box" id="study-voucher" hidden></div>
                   </div>
                 </div>
 
-                <!-- Sub 4: IP Micro-Drama Theater -->
+                <!-- Sub 4: Starlight Micro-Stories -->
                 <div class="station-pane" id="spane-drama" hidden>
                   <div class="station-hero-img">
-                    <img src="./assets/v5_drama.jpg" alt="星迹银河谷 AI 星空科普微短剧剧照" />
-                    <span class="station-img-badge">北电跨界叙事 × Vodex 工作台 · 30–60s 轻量周更</span>
+                    <img src="./assets/v5_drama.jpg" alt="星迹银河谷山谷星空有声故事" />
+                    <span class="station-img-badge">《星迹》山谷星空有声小剧场</span>
                   </div>
                   <div class="drama-list" id="drama-list"></div>
                   <div class="glass-card">
-                    <p class="station-copy"><strong>公域种草飞轮</strong>：用极低成本 AI 微短剧讲《星迹》与汤河口四季星空故事，在抖音/小红书挂同一个二维码，直接导流线上文创购买与周末住汤河口民宿。</p>
+                    <p class="station-copy">每一束跨越光年的星光，都在 791 米的燕山晚风里等你抬头相逢。</p>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Discreet Local-Only MiniMax-M4 Stage Device Configuration Modal (ZERO key in repo!) -->
+          <!-- Hidden Stage-Host Only Live Cloud Engine Modal (5-tap top-left brand pill OR private #mmkey= link; ZERO visible front-end entry!) -->
           <div class="modal-backdrop" id="mm-config-modal" hidden>
             <div class="modal-sheet">
               <div class="modal-head">
                 <div>
-                  <div class="micro-tag">STAGE DEVICE · 仅存本机浏览器 localStorage</div>
-                  <h3>连接国内 MiniMax-M4 实时引擎</h3>
+                  <div class="micro-tag">STAGE DEVICE · 仅存本机浏览器</div>
+                  <h3>内部云端对话引擎设置</h3>
                 </div>
                 <button class="icon-close" id="btn-close-mm-cfg" aria-label="关闭">✕</button>
               </div>
-              <p class="station-copy">填入你的 MiniMax API Key 即可在本机开启真实 <strong>MiniMax-M4</strong> 自由对话与多步空间控场；留空或断网时自动 0ms 切端侧星历 Agent（绝不写入或上传至代码仓）。</p>
+              <p class="station-copy">填入本机授权密钥后可启用实时云端自由对话；留空或断网时自动 0ms 无感切回离线星历内核（仅存本机 localStorage）。</p>
               <label class="mm-field">
-                <span>接口地址（国内开放平台）</span>
+                <span>接口地址</span>
                 <input type="url" id="mm-url-input" placeholder="https://api.minimax.cn/v1/chat/completions" />
               </label>
               <label class="mm-field">
@@ -558,15 +555,19 @@
                 <input type="text" id="mm-model-input" placeholder="MiniMax-M4" />
               </label>
               <label class="mm-field">
-                <span>MiniMax API Key（仅存于本机）</span>
-                <input type="password" id="mm-key-input" placeholder="粘贴 Key，留空则切回端侧离线模式" autocomplete="off" />
+                <span>本机密钥（留空切回离线）</span>
+                <input type="password" id="mm-key-input" placeholder="粘贴密钥，留空则切回离线模式" autocomplete="off" />
+              </label>
+              <label class="mm-field">
+                <span>云端语音代理（可选）</span>
+                <input type="url" id="mm-tts-input" placeholder="留空默认使用预制原声与本机语音" />
               </label>
               <div class="mm-test-bar">
                 <button type="button" class="mini-pill mm-test-btn" id="btn-mm-test">⚡ 一键测速连通测试</button>
-                <span class="mm-test-status" id="mm-test-status">登台前点此实测延迟，10 秒心里有底</span>
+                <span class="mm-test-status" id="mm-test-status">登台前点此实测连通延迟</span>
               </div>
               <div class="export-actions">
-                <button type="button" class="ghost-action-btn" id="btn-mm-clear">恢复端侧离线</button>
+                <button type="button" class="ghost-action-btn" id="btn-mm-clear">切回离线模式</button>
                 <button type="button" class="primary-cta compact-cta" id="btn-mm-save">保存并启用</button>
               </div>
             </div>
@@ -577,7 +578,7 @@
             <div class="modal-sheet export-sheet">
               <div class="modal-head">
                 <div>
-                  <div class="micro-tag" id="export-ms-tag">暗房已出片 · 端侧本地耗时 17ms</div>
+                  <div class="micro-tag" id="export-ms-tag">暗房已出片 · 35MM 高清底片</div>
                   <h3>长按底片保存到手机相册</h3>
                 </div>
                 <button class="icon-close" id="btn-close-export" aria-label="关闭">✕</button>

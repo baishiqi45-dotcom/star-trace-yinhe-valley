@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-2';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-3';
 const NETWORK_TIMEOUT_MS = 2500;
 
 const APP_SHELL_ASSETS = [
@@ -26,6 +26,19 @@ const STATIC_MEDIA_ASSETS = [
   './assets/v5_merch_board.jpg'
 ];
 
+const VOICE_ASSETS = [
+  './assets/voice/welcome.mp3',
+  './assets/voice/blackout_star.mp3',
+  './assets/voice/tonight_sky.mp3',
+  './assets/voice/kids_story.mp3',
+  './assets/voice/weather_rain.mp3',
+  './assets/voice/homestay_gift.mp3',
+  './assets/voice/merch_guide.mp3',
+  './assets/voice/drama_ep01.mp3',
+  './assets/voice/drama_ep02.mp3',
+  './assets/voice/drama_ep03.mp3'
+];
+
 const CORE_ASSETS = [...APP_SHELL_ASSETS, ...STATIC_MEDIA_ASSETS];
 
 function isAppShellRequest(request, url) {
@@ -38,8 +51,12 @@ function isAppShellRequest(request, url) {
 
 function isStaticAssetRequest(url) {
   const p = url.pathname || '';
-  return /\/assets\/.+\.(?:jpg|jpeg|png|webp|svg|avif)$/i.test(p)
-    || /\.(?:jpg|jpeg|png|webp|gif|svg|woff2?)$/i.test(p);
+  return /\/assets\/.+\.(?:jpg|jpeg|png|webp|svg|avif|mp3|wav|m4a|json)$/i.test(p)
+    || /\.(?:jpg|jpeg|png|webp|gif|svg|woff2?|mp3|wav|m4a)$/i.test(p);
+}
+
+function isAudioRequest(url) {
+  return /\.(?:mp3|wav|m4a)$/i.test(url.pathname || '');
 }
 
 async function matchCached(cache, request, isNavigate) {
@@ -65,7 +82,6 @@ async function networkFirstWithTimeout(request, isNavigate) {
     }
     return res;
   });
-  // Suppress unhandled rejection if timeout fallback wins and network later fails
   netPromise.catch(() => {});
 
   const timeoutFallback = new Promise((resolve) => {
@@ -73,7 +89,6 @@ async function networkFirstWithTimeout(request, isNavigate) {
       timerId = null;
       const hit = await cachedPromise;
       if (hit) resolve(hit);
-      // Cold-start safety: if cache has no hit yet, keep waiting for netPromise
     }, NETWORK_TIMEOUT_MS);
   });
 
@@ -95,14 +110,54 @@ async function networkFirstWithTimeout(request, isNavigate) {
   }
 }
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request, { ignoreSearch: true });
-  if (cached) return cached;
+// Serve iOS Safari Byte-Range requests cleanly out of cached full 200 audio responses
+async function buildRangeResponse(fullResponse, rangeHeader) {
   try {
-    const res = await fetch(request);
+    const buf = await fullResponse.arrayBuffer();
+    const total = buf.byteLength;
+    const match = /^bytes=(\d*)-(\d*)$/i.exec((rangeHeader || '').trim());
+    if (!match) return fullResponse;
+    let start = match[1] ? Number(match[1]) : 0;
+    let end = match[2] ? Number(match[2]) : total - 1;
+    if (!match[1] && match[2]) {
+      start = Math.max(0, total - Number(match[2]));
+      end = total - 1;
+    }
+    start = Math.max(0, Math.min(start, total - 1));
+    end = Math.max(start, Math.min(end, total - 1));
+    const slice = buf.slice(start, end + 1);
+    return new Response(slice, {
+      status: 206,
+      statusText: 'Partial Content',
+      headers: {
+        'Content-Type': fullResponse.headers.get('Content-Type') || 'audio/mpeg',
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Content-Length': String(slice.byteLength),
+        'Accept-Ranges': 'bytes'
+      }
+    });
+  } catch (_) {
+    return fullResponse;
+  }
+}
+
+async function cacheFirst(request, url) {
+  const cache = await caches.open(CACHE_NAME);
+  const rangeHeader = request.headers && typeof request.headers.get === 'function'
+    ? request.headers.get('range')
+    : null;
+  const cacheKey = isAudioRequest(url) ? request.url : request;
+  const cached = await cache.match(cacheKey, { ignoreSearch: true });
+  if (cached) {
+    return rangeHeader ? buildRangeResponse(cached, rangeHeader) : cached;
+  }
+  try {
+    // For Range audio requests, fetch full 200 copy so we can safely cache it and slice 206 cleanly
+    const netReq = rangeHeader && isAudioRequest(url) ? new Request(request.url, { method: 'GET' }) : request;
+    const res = await fetch(netReq);
     if (res && res.status === 200 && res.type !== 'opaque') {
-      cache.put(request, res.clone()).catch(() => {});
+      cache.put(cacheKey, res.clone()).catch(() => {});
+      return rangeHeader ? buildRangeResponse(res, rangeHeader) : res;
     }
     return res;
   } catch (_) {
@@ -113,13 +168,16 @@ async function cacheFirst(request) {
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      // Fetch app shell with no-cache so V4.2 HTTP cache never leaks into V5 finals precache
       await Promise.all(
         APP_SHELL_ASSETS.map((url) =>
           cache.add(new Request(url, { cache: 'no-cache' }))
         )
       );
       await cache.addAll(STATIC_MEDIA_ASSETS);
+      // Warm-cache all 10 studio voice MP3 clips resiliently (never blocks install)
+      await Promise.allSettled(
+        VOICE_ASSETS.map((url) => cache.add(url).catch(() => {}))
+      );
     }).then(() => self.skipWaiting())
   );
 });
@@ -143,7 +201,7 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (isStaticAssetRequest(url)) {
-    e.respondWith(cacheFirst(e.request));
+    e.respondWith(cacheFirst(e.request, url));
     return;
   }
 
