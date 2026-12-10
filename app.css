@@ -608,8 +608,10 @@ body.night-vision .agent-dock { background: rgba(16, 5, 7, 0.92); }
 .agent-head-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
 .agent-messages {
-  flex: 1; overflow-y: auto; padding: 9px 12px; display: flex; flex-direction: column; gap: 8px;
+  flex: 1; overflow-y: auto; padding: 14px 12px 9px; display: flex; flex-direction: column; gap: 8px;
   scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
 }
 .agent-messages::-webkit-scrollbar { display: none; }
 .amsg { max-width: 90%; display: flex; flex-direction: column; gap: 4px; animation: slideUpPop 0.2s ease; }
