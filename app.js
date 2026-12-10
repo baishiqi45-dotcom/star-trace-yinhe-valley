@@ -93,7 +93,17 @@
     moodId: 'escape',
     lastExportUrl: '',
     // Dynamic shooting stars
-    meteors: []
+    meteors: [],
+    // V5 Living AI 小星 & Starlight Station state
+    agentOpen: false,
+    agentPersona: 'visitor',
+    agentVoice: false,
+    agentBusy: false,
+    agentHistory: [],
+    stationSub: 'merch',
+    merchChannel: '游客零售预订',
+    homestayUnlocked: false,
+    homestayCode: ''
   };
 
   let vr = null;
@@ -1192,7 +1202,7 @@
     ctx.fillText(`${state.demoDate}  ${minsToHHMM(state.minutes)} CST  ·  BEIJING HUAIROU`, 74, 1416);
 
     ctx.textAlign = 'right'; ctx.fillStyle = P.gold; ctx.font = '600 18px "PingFang SC", sans-serif';
-    ctx.fillText('星迹 · 银河谷纪念底片', W - 74, 1400); ctx.textAlign = 'left';
+    ctx.fillText(state.homestayUnlocked ? `✦ 汤河口联名民宿住客尊享 (${state.homestayCode || 'THK-791'})` : '星迹 · 银河谷纪念底片', W - 74, 1400); ctx.textAlign = 'left';
   }
 
   function populateFilmControls() {
@@ -1266,21 +1276,268 @@
       .map((d, i) => `<div class="wk-cell ${i === 0 ? 'today' : ''}"><span class="wk-d">${d.label}</span><span class="wk-i">${d.illum}%</span><span class="wk-g lv${d.level}">${d.grade}</span></div>`).join('');
   }
 
+  // ==================== V5: LIVING AI 小星 EMBODIED AGENT & STARLIGHT STATION ====================
+  const Agent = globalThis.StarTraceAgent;
+
+  function syncAgentEngineBadge() {
+    const tag = document.getElementById('agent-engine-tag');
+    if (!tag || !Agent) return;
+    const live = Agent.hasLiveLLM();
+    const cfg = Agent.getConfig();
+    tag.textContent = live ? `${cfg.model || 'MiniMax-M4'} 实时` : '端侧星历 Agent';
+    tag.classList.toggle('is-live', live);
+  }
+
+  function buildTelemetry() {
+    const now = new Date();
+    const sh = SE.shanghai(now);
+    const starMin = Math.max(state.minutes, 1200);
+    const activeDt = SE.at(state.demoDate, minsToHHMM(starMin));
+    const allStars = SE.sky(activeDt).map((s) => ({ ...s, dir: SE.direction(s.az) }));
+    const topStars = allStars.filter((s) => s.alt > 16).sort((a, b) => a.mag - b.mag).slice(0, 4);
+    const week = SE.weekForecast(now);
+    const moon = week[0] || SE.moonInfo(now);
+    return {
+      beijingDate: sh.date,
+      beijingTime: sh.time,
+      moon,
+      topStars,
+      allStars,
+      blackout: state.blackout,
+      nightVision: state.nightVision,
+      homestayUnlocked: state.homestayUnlocked
+    };
+  }
+
+  function appendAgentMessage(role, text, opts = {}) {
+    const box = document.getElementById('agent-messages');
+    if (!box) return;
+    const wrap = document.createElement('div');
+    wrap.className = `amsg ${role}`;
+
+    if (opts.actionLabel) {
+      const tool = document.createElement('div');
+      tool.className = 'amsg-tool';
+      tool.textContent = `⚡ ${opts.actionLabel}`;
+      wrap.appendChild(tool);
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'amsg-bubble';
+    bubble.textContent = text;
+    wrap.appendChild(bubble);
+
+    if (role === 'assistant' && Array.isArray(opts.followups) && opts.followups.length) {
+      const frow = document.createElement('div');
+      frow.className = 'amsg-followups';
+      opts.followups.forEach((fq) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'afollow-btn';
+        b.textContent = `${fq} ›`;
+        b.addEventListener('click', () => askXiaoXing(fq));
+        frow.appendChild(b);
+      });
+      wrap.appendChild(frow);
+    }
+
+    box.appendChild(wrap);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function executeAgentAction(action, starId) {
+    if (!action || action === 'none') return;
+    if (action === 'blackout_star' || action === 'aim_star') {
+      if (action === 'blackout_star') {
+        state.blackout = true;
+        if (state.minutes < 1160) {
+          state.minutes = 1200;
+          document.getElementById('time-slider').value = 1200;
+        }
+        syncLightLabels();
+      }
+      const dt = getActiveDate();
+      const targetStar = SE.stars.find((s) => s.id === starId) || SE.stars.find((s) => s.id === 'capella') || SE.stars[3];
+      const pos = SE.position(targetStar, dt);
+      state.selectedStarId = pos.id;
+      // Aim ~16° below the star so it floats dead-center in the visible upper sky above the translucent half-sheet Agent Dock!
+      flyTo(pos.az, SE.clamp(pos.alt - 16, 8, 52), 104);
+    } else if (action === 'show_daylight') {
+      state.minutes = 960; state.blackout = false;
+      document.getElementById('time-slider').value = 960;
+      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+    } else if (action === 'show_bluehour') {
+      state.minutes = 1115; state.blackout = false;
+      document.getElementById('time-slider').value = 1115;
+      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
+    } else if (action === 'toggle_night_vision') {
+      setNightVision(true);
+    } else if (action === 'open_film') {
+      closeAgentDock();
+      openSheet('film');
+    } else if (action === 'open_station_merch') {
+      closeAgentDock();
+      openSheet('station');
+      openStationSub('merch');
+    } else if (action === 'open_station_homestay') {
+      closeAgentDock();
+      openSheet('station');
+      openStationSub('homestay');
+    } else if (action === 'open_station_study') {
+      state.agentPersona = 'kids';
+      const pb = document.getElementById('btn-agent-persona');
+      if (pb) pb.classList.add('active');
+      closeAgentDock();
+      openSheet('station');
+      openStationSub('study');
+    } else if (action === 'open_station_drama') {
+      closeAgentDock();
+      openSheet('station');
+      openStationSub('drama');
+    }
+  }
+
+  async function askXiaoXing(rawText) {
+    const text = (rawText || '').trim();
+    if (!text || state.agentBusy || !Agent) return;
+    if (!state.agentOpen) openAgentDock();
+
+    state.agentBusy = true;
+    dismissHint();
+    appendAgentMessage('user', text);
+    state.agentHistory.push({ role: 'user', text });
+
+    const box = document.getElementById('agent-messages');
+    const thinking = document.createElement('div');
+    thinking.className = 'amsg assistant';
+    thinking.innerHTML = '<div class="amsg-bubble" style="opacity:0.7">小星正在感知 791m 观星台实时星历…</div>';
+    box.appendChild(thinking);
+    box.scrollTop = box.scrollHeight;
+
+    const telemetry = buildTelemetry();
+    const res = await Agent.ask(text, telemetry, state.agentHistory, state.agentPersona);
+    thinking.remove();
+
+    const tag = document.getElementById('agent-engine-tag');
+    if (tag) {
+      tag.textContent = res.engine === 'minimax' ? `${res.model || 'MiniMax-M4'} 实时` : '端侧星历 Agent';
+      tag.classList.toggle('is-live', res.engine === 'minimax');
+    }
+
+    appendAgentMessage('assistant', res.reply, {
+      actionLabel: res.actionLabel,
+      followups: res.followups
+    });
+    state.agentHistory.push({ role: 'assistant', text: res.reply });
+    if (state.agentVoice) Agent.speak(res.reply, true);
+
+    if (res.action && res.action !== 'none') {
+      // If opening a full sheet, give user 0.9s to read the bubble OR execute spatial actions immediately!
+      if (res.action.startsWith('open_')) {
+        setTimeout(() => executeAgentAction(res.action, res.starId), 850);
+      } else {
+        executeAgentAction(res.action, res.starId);
+      }
+    }
+    state.agentBusy = false;
+  }
+
+  function openAgentDock(forceKids) {
+    if (forceKids) {
+      state.agentPersona = 'kids';
+      const pb = document.getElementById('btn-agent-persona');
+      if (pb) pb.classList.add('active');
+    }
+    openSheet('vr');
+    dismissHint();
+    hideFocusCard();
+    state.agentOpen = true;
+    document.getElementById('agent-dock').hidden = false;
+    document.getElementById('btn-open-agent').classList.add('hidden-orb');
+    syncAgentEngineBadge();
+
+    const box = document.getElementById('agent-messages');
+    if (box && box.children.length === 0) {
+      const tel = buildTelemetry();
+      const top = tel.topStars[0];
+      const greet = state.agentPersona === 'kids'
+        ? `小朋友你好呀！我是住在 791 米观星台的「小星」✨ 今晚是${tel.moon.phaseName}（照度 ${tel.moon.illum}%），点下方按钮我就能帮你熄灯找亮星、带你做星空研学任务哦！`
+        : `你好！我是小梁前 791 米观星台的具身向导「小星」✨ 今晚实算为${tel.moon.phaseName}（照度 ${tel.moon.illum}% · 暗夜${tel.moon.grade}）${top ? `，此刻${top.dir}方高悬着 ${top.ly} 光年外的${top.name}` : ''}。你可以直接指挥我熄灯找星，或查民宿福利与研学课包。`;
+      appendAgentMessage('assistant', greet);
+    }
+  }
+
+  function closeAgentDock() {
+    state.agentOpen = false;
+    const dock = document.getElementById('agent-dock');
+    if (dock) dock.hidden = true;
+    const orb = document.getElementById('btn-open-agent');
+    if (orb) orb.classList.toggle('hidden-orb', state.sheet !== 'vr');
+    if (Agent) Agent.speak('', false);
+  }
+
+  function openStationSub(sub) {
+    const target = ['merch', 'homestay', 'study', 'drama'].includes(sub) ? sub : 'merch';
+    state.stationSub = target;
+    document.querySelectorAll('.stab-btn').forEach((b) => b.classList.toggle('active', b.dataset.sub === target));
+    ['merch', 'homestay', 'study', 'drama'].forEach((k) => {
+      const el = document.getElementById(`spane-${k}`);
+      if (el) el.hidden = k !== target;
+    });
+  }
+
+  function renderDramaCards() {
+    const box = document.getElementById('drama-list');
+    if (!box || !Agent) return;
+    box.innerHTML = Agent.DRAMAS.map((d) => `
+      <div class="drama-card">
+        <div class="drama-head">
+          <span class="drama-ep">${d.ep}</span>
+          <span class="drama-tag">${d.tag}</span>
+        </div>
+        <b>《${d.title}》</b>
+        <p class="drama-script">${d.script}</p>
+        <div class="drama-actions">
+          <button type="button" class="mini-pill" data-read-drama="${d.id}">🔊 小星试读片段</button>
+        </div>
+      </div>
+    `).join('');
+    box.querySelectorAll('[data-read-drama]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = Agent.DRAMAS.find((x) => x.id === btn.dataset.readDrama);
+        if (!d) return;
+        Agent.speak(d.script, true);
+        toast(`小星正在试读《${d.title}》`);
+      });
+    });
+  }
+
   // ==================== SHEET NAVIGATION & PRESETS ====================
   function openSheet(rawName) {
     const alias = { preview: 'vr', card: 'film' }[rawName] || rawName;
-    const target = ['vr', 'dome', 'film', 'window'].includes(alias) ? alias : 'vr';
+    const target = ['vr', 'dome', 'film', 'window', 'station'].includes(alias) ? alias : 'vr';
     state.sheet = target;
 
-    ['dome', 'film', 'window'].forEach((k) => {
-      document.getElementById(`sheet-${k}`).hidden = target !== k;
+    ['dome', 'film', 'window', 'station'].forEach((k) => {
+      const el = document.getElementById(`sheet-${k}`);
+      if (el) el.hidden = target !== k;
     });
     document.querySelectorAll('.cnav-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.sheet === (target === 'window' ? 'vr' : target));
     });
     document.getElementById('btn-open-window').classList.toggle('active', target === 'window');
 
-    if (target !== 'vr') hideFocusCard();
+    const orb = document.getElementById('btn-open-agent');
+    if (orb) orb.classList.toggle('hidden-orb', target !== 'vr' || state.agentOpen);
+
+    if (target !== 'vr') {
+      hideFocusCard();
+      if (state.agentOpen) {
+        state.agentOpen = false;
+        const dock = document.getElementById('agent-dock');
+        if (dock) dock.hidden = true;
+      }
+    }
     if (target === 'dome') renderDomeView();
     if (target === 'film') {
       if (vr && state.filmPhotoKey === 'vr_live') {
@@ -1290,6 +1547,7 @@
       renderFilmCard();
     }
     if (target === 'window') renderRemoteWindow();
+    if (target === 'station') openStationSub(state.stationSub);
   }
 
   function setNightVision(on) {
@@ -1317,6 +1575,11 @@
       state.minutes = 1200; state.blackout = true;
       document.getElementById('time-slider').value = 1200;
       setNightVision(false); syncLightLabels(); openSheet('vr'); flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV);
+    } else if (preset === 'agent') {
+      setNightVision(false); openAgentDock();
+      askXiaoXing('熄灯看今晚银河，先找哪颗星？');
+    } else if (preset === 'station') {
+      setNightVision(false); openSheet('station'); openStationSub('homestay');
     } else if (preset === 'dome') {
       state.minutes = 1200; state.selectedStarId = 'capella';
       document.getElementById('time-slider').value = 1200;
@@ -1442,7 +1705,7 @@
     });
 
     // Native iOS swipe-down-to-dismiss on all bottom sheets
-    ['dome', 'film', 'window'].forEach((k) => {
+    ['dome', 'film', 'window', 'station'].forEach((k) => {
       const sheet = document.getElementById(`sheet-${k}`);
       const panel = sheet.querySelector('.sheet-panel');
       const head = sheet.querySelector('.sheet-head');
@@ -1506,10 +1769,103 @@
     document.querySelectorAll('[data-close-sheet]').forEach((b) => {
       b.addEventListener('click', () => openSheet('vr'));
     });
-    ['dome', 'film', 'window'].forEach((k) => {
+    ['dome', 'film', 'window', 'station'].forEach((k) => {
       document.getElementById(`sheet-${k}`).addEventListener('click', (e) => {
         if (e.target.id === `sheet-${k}`) openSheet('vr');
       });
+    });
+
+    // V5 Living AI 小星 Dock & MiniMax Local Config Bindings
+    document.getElementById('btn-open-agent').addEventListener('click', () => openAgentDock());
+    document.getElementById('btn-close-agent').addEventListener('click', closeAgentDock);
+    document.getElementById('btn-agent-persona').addEventListener('click', (e) => {
+      state.agentPersona = state.agentPersona === 'kids' ? 'visitor' : 'kids';
+      e.currentTarget.classList.toggle('active', state.agentPersona === 'kids');
+      toast(state.agentPersona === 'kids' ? '已切换「小朋友星空科普」口吻' : '已切回「791m 观星向导」口吻');
+    });
+    document.getElementById('btn-agent-voice').addEventListener('click', (e) => {
+      state.agentVoice = !state.agentVoice;
+      e.currentTarget.classList.toggle('active', state.agentVoice);
+      e.currentTarget.textContent = state.agentVoice ? '有声' : '静音';
+      if (!state.agentVoice && Agent) Agent.speak('', false);
+      toast(state.agentVoice ? '已开启小星中文语音播报' : '已切换为静音文字模式');
+    });
+    document.getElementById('btn-agent-cfg').addEventListener('click', () => {
+      if (!Agent) return;
+      const cfg = Agent.getConfig();
+      document.getElementById('mm-url-input').value = cfg.apiUrl;
+      document.getElementById('mm-model-input').value = cfg.model;
+      document.getElementById('mm-key-input').value = cfg.apiKey;
+      document.getElementById('mm-config-modal').hidden = false;
+    });
+    document.getElementById('btn-close-mm-cfg').addEventListener('click', () => { document.getElementById('mm-config-modal').hidden = true; });
+    document.getElementById('mm-config-modal').addEventListener('click', (e) => { if (e.target.id === 'mm-config-modal') e.target.hidden = true; });
+    document.getElementById('btn-mm-save').addEventListener('click', () => {
+      if (!Agent) return;
+      Agent.saveConfig({
+        apiUrl: document.getElementById('mm-url-input').value,
+        model: document.getElementById('mm-model-input').value,
+        apiKey: document.getElementById('mm-key-input').value
+      });
+      syncAgentEngineBadge();
+      document.getElementById('mm-config-modal').hidden = true;
+      toast(Agent.hasLiveLLM() ? '已启用本机国内 MiniMax-M4 实时引擎' : '已切回端侧离线星历 Agent');
+    });
+    document.getElementById('btn-mm-clear').addEventListener('click', () => {
+      if (!Agent) return;
+      Agent.saveConfig({ apiKey: '', apiUrl: '', model: '' });
+      syncAgentEngineBadge();
+      document.getElementById('mm-config-modal').hidden = true;
+      toast('已清除本机 Key，切回 100% 离线端侧引擎');
+    });
+    document.querySelectorAll('.agent-chip').forEach((chip) => {
+      chip.addEventListener('click', () => askXiaoXing(chip.dataset.ask));
+    });
+    document.getElementById('agent-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('agent-input');
+      const v = inp.value.trim();
+      if (!v) return;
+      inp.value = '';
+      askXiaoXing(v);
+    });
+
+    // V5 Starlight Station Bindings
+    renderDramaCards();
+    document.querySelectorAll('.stab-btn').forEach((b) => {
+      b.addEventListener('click', () => openStationSub(b.dataset.sub));
+    });
+    document.querySelectorAll('#merch-channel-chips .chip').forEach((c) => {
+      c.addEventListener('click', () => {
+        document.querySelectorAll('#merch-channel-chips .chip').forEach((x) => x.classList.remove('active'));
+        c.classList.add('active');
+        state.merchChannel = c.dataset.chan;
+      });
+    });
+    document.getElementById('btn-merch-reserve').addEventListener('click', () => {
+      const code = `ST-${String(Date.now()).slice(-4)}`;
+      const box = document.getElementById('merch-voucher');
+      box.hidden = false;
+      box.innerHTML = `<strong>✓ 预约凭证已生成：${code}</strong><br />通道：${state.merchChannel} · 凭此编号可在汤河口合作民宿前台或影都文创市集优先对接打样与试售。`;
+      toast(`已生成预约凭证 ${code}`);
+    });
+    document.getElementById('btn-verify-homestay').addEventListener('click', () => {
+      const code = (document.getElementById('homestay-code-input').value || '').trim().toUpperCase();
+      if (!code) { toast('请输入联名码（体验码 THK-791）'); return; }
+      state.homestayUnlocked = true;
+      state.homestayCode = code;
+      const st = document.getElementById('homestay-status');
+      st.classList.add('unlocked');
+      st.innerHTML = `<strong>✓ 已核销联名码 ${code}</strong>：住客权益生效！已为你解锁「35mm 联名民宿底片专属金印」与前台免费领取 1 张 35mm 光学透卡资格。`;
+      toast(`民宿码 ${code} 核销成功 · 已解锁 35mm 联名底片`);
+    });
+    document.getElementById('btn-launch-kids-agent').addEventListener('click', () => {
+      openAgentDock(true);
+      askXiaoXing('熄灯看今晚银河，先找哪颗星？');
+    });
+    document.getElementById('btn-study-book').addEventListener('click', () => {
+      const code = `EDU-${String(Date.now()).slice(-4)}`;
+      toast(`已生成研学团对接号 ${code}（含 41° 星盘+透卡+AI 小星科普包）`);
     });
 
     // Focus popover actions
@@ -1663,11 +2019,18 @@
     syncLightLabels();
     setNightVision(initNV);
     openSheet(initTab || 'vr');
+    const initSub = params.get('sub');
+    if (initTab === 'station' && initSub) openStationSub(initSub);
+    if (params.get('agent') === '1') {
+      openAgentDock(params.get('kids') === '1');
+      if (params.get('ask')) askXiaoXing(params.get('ask'));
+    }
     startRenderLoop();
 
     globalThis.__STAR_TRACE_APP__ = {
       state, vr, gyro, openSheet, setNightVision, applyPreset, flyTo,
       toggleGyroscope, deviceToLookVec, recalibrateGyroTo,
+      openAgentDock, closeAgentDock, askXiaoXing, openStationSub,
       gauge: SE.gauge, moonInfo: SE.moonInfo
     };
 

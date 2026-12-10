@@ -27,16 +27,12 @@
       </div>
 
       <p class="pitch-desc">
-        怀柔汤河口镇小梁前 791m 观星台全屏 360° VR 空间交互端。纯端侧 WebGL 实时光效融合、支持手机陀螺仪环顾、「观星一键全灭」、40.88°N 实算 3D 星空与惯性星盘、17ms 35mm 底片冲印及 7 日月相日历。断网离线可用。
+        怀柔汤河口镇小梁前 791m 观星台软硬一体 360° 全景数字中枢。集 3D 矩阵陀螺仪全景、「观星一键全灭」、活体「AI 小星」具身空间向导、40.88°N 星盘、35mm 底片冲印与「星光驿站」（文创/民宿联名/科普研学/微剧场）于一码。断网离线可用。
       </p>
 
       <div class="stage-section">
-        <div class="stage-label">快捷场景切换</div>
+        <div class="stage-label">决赛快捷场景切换</div>
         <div class="stage-grid">
-          <button class="stage-btn" data-preset="day">
-            <b>午后晴光 · 360°</b>
-            <span>16:00 夏日燕山与木楼全景</span>
-          </button>
           <button class="stage-btn active" data-preset="bluehour">
             <b>蓝调星幕 · 360°</b>
             <span>18:35 晶石星幕与《星迹》微光</span>
@@ -45,17 +41,21 @@
             <b>一键全灭 · 360° 银河</b>
             <span>木楼零出光 · 40.88° 真星空</span>
           </button>
+          <button class="stage-btn" data-preset="agent">
+            <b>活体 AI 小星 · 控场</b>
+            <span>对话实算星历 · 一键熄灯找星</span>
+          </button>
+          <button class="stage-btn" data-preset="station">
+            <b>星光驿站 · 一码闭环</b>
+            <span>文创 / 民宿联名 / 研学 / 微剧</span>
+          </button>
           <button class="stage-btn" data-preset="dome">
             <b>暗夜红光星盘</b>
             <span>DarkSky 红琥珀 · 惯性旋盘</span>
           </button>
           <button class="stage-btn" data-preset="film">
             <b>35mm 暗房冲印</b>
-            <span>直采 VR 取景 · 微信长按存图</span>
-          </button>
-          <button class="stage-btn" data-preset="window">
-            <b>此刻星况 &amp; 7 日月相</b>
-            <span>离园复扫 · 未来暗夜适宜度</span>
+            <span>直采 VR 取景 · 联名底片存图</span>
           </button>
         </div>
       </div>
@@ -129,6 +129,49 @@
             <div class="vr-hint-sub" id="vr-hint-sub">也可直接划屏环顾 · 右上角随时可开关陀螺仪</div>
           </div>
 
+          <!-- Floating Living AI 小星 Orb (non-intrusive right-edge anchor) -->
+          <button type="button" class="agent-orb" id="btn-open-agent" title="唤醒活体 AI 小星星空向导">
+            <span class="mascot-badge orb-mascot"><span class="mascot-sprite"></span></span>
+            <span class="orb-label">问小星</span>
+          </button>
+
+          <!-- Translucent Lower-Half AI 小星 Embodied Spatial Agent Dock (upper 53% 360° VR stays LIVE!) -->
+          <section class="agent-dock" id="agent-dock" hidden aria-label="AI 小星具身向导">
+            <div class="agent-head">
+              <div class="agent-id">
+                <span class="mascot-badge mini"><span class="mascot-sprite"></span></span>
+                <div>
+                  <div class="agent-title-row">
+                    <b>AI 小星</b>
+                    <span class="agent-engine-tag" id="agent-engine-tag">端侧星历 Agent</span>
+                  </div>
+                  <small id="agent-subtitle">791m 具身星空向导 · 可直接控灯找真星</small>
+                </div>
+              </div>
+              <div class="agent-head-actions">
+                <button type="button" class="mini-pill" id="btn-agent-persona" title="切换向导或儿童科普口吻">科普</button>
+                <button type="button" class="mini-pill" id="btn-agent-voice" title="开启或静音语音播报">静音</button>
+                <button type="button" class="mini-pill" id="btn-agent-cfg" title="连接 MiniMax-M4 实时大模型">API</button>
+                <button type="button" class="icon-close" id="btn-close-agent" aria-label="关闭小星">✕</button>
+              </div>
+            </div>
+
+            <div class="agent-messages" id="agent-messages"></div>
+
+            <div class="agent-chips" id="agent-chips">
+              <button type="button" class="agent-chip" data-ask="熄灯看今晚银河，先找哪颗星？">✦ 熄灯找今晚最亮星</button>
+              <button type="button" class="agent-chip" data-ask="带小朋友来研学怎么玩？">✦ 亲子科普研学</button>
+              <button type="button" class="agent-chip" data-ask="住汤河口民宿怎么领透卡？">✦ 民宿联名福利</button>
+              <button type="button" class="agent-chip" data-ask="讲个《星迹》小剧场故事">✦ 《星迹》微剧故事</button>
+              <button type="button" class="agent-chip" data-ask="这套文创怎么买、多少钱？">✦ 文创价格</button>
+            </div>
+
+            <form class="agent-form" id="agent-form">
+              <input type="text" id="agent-input" placeholder="问小星任何星空、研学、民宿或操控观星台..." autocomplete="off" />
+              <button type="submit" class="agent-send" id="btn-agent-send">发送</button>
+            </form>
+          </section>
+
           <!-- Contextual Floating Pin / Star Focus Card (appears only when user taps a 3D star or landmark) -->
           <div class="focus-card" id="focus-card" hidden>
             <div class="focus-body">
@@ -170,16 +213,20 @@
 
             <nav class="capsule-nav" aria-label="空间模式">
               <button class="cnav-btn active" data-sheet="vr">
-                <svg viewBox="0 0 24 24" width="17" height="17"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 12 H20.5 M12 3.5 C14.8 6.5 14.8 17.5 12 20.5 M12 3.5 C9.2 6.5 9.2 17.5 12 20.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+                <svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 12 H20.5 M12 3.5 C14.8 6.5 14.8 17.5 12 20.5 M12 3.5 C9.2 6.5 9.2 17.5 12 20.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
                 <span>全景 VR</span>
               </button>
               <button class="cnav-btn" data-sheet="dome">
-                <svg viewBox="0 0 24 24" width="17" height="17"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/><path d="M12 2.5 V5.2 M12 18.8 V21.5 M2.5 12 H5.2 M18.8 12 H21.5" stroke="currentColor" stroke-width="1.4"/></svg>
+                <svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/><path d="M12 2.5 V5.2 M12 18.8 V21.5 M2.5 12 H5.2 M18.8 12 H21.5" stroke="currentColor" stroke-width="1.4"/></svg>
                 <span>天穹星盘</span>
               </button>
               <button class="cnav-btn" data-sheet="film">
-                <svg viewBox="0 0 24 24" width="17" height="17"><rect x="4.5" y="4" width="15" height="16" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 8 H19.5 M4.5 16 H19.5" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/></svg>
+                <svg viewBox="0 0 24 24" width="16" height="16"><rect x="4.5" y="4" width="15" height="16" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 8 H19.5 M4.5 16 H19.5" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/></svg>
                 <span>35mm 冲印</span>
+              </button>
+              <button class="cnav-btn" data-sheet="station">
+                <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 9.5 L12 4 L20 9.5 V19.5 H4 Z" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/><path d="M9.5 19.5 V14 H14.5 V19.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+                <span>星光驿站</span>
               </button>
             </nav>
           </section>
@@ -357,6 +404,155 @@
             </div>
           </div>
 
+          <!-- ==================== FLOATING SHEET 4: STARLIGHT STATION (MERCH / HOMESTAY / STUDY / DRAMA) ==================== -->
+          <div class="sheet-backdrop" id="sheet-station" hidden>
+            <div class="sheet-panel">
+              <div class="sheet-grabber"></div>
+              <div class="sheet-head">
+                <div>
+                  <div class="micro-tag">软硬一体 · 汤河口一码变现中枢</div>
+                  <h3>银河谷星光驿站</h3>
+                </div>
+                <button class="icon-close" data-close-sheet aria-label="关闭">✕</button>
+              </div>
+
+              <div class="station-subtabs" role="tablist">
+                <button type="button" class="stab-btn active" data-sub="merch">实体文创</button>
+                <button type="button" class="stab-btn" data-sub="homestay">民宿联名</button>
+                <button type="button" class="stab-btn" data-sub="study">科普研学</button>
+                <button type="button" class="stab-btn" data-sub="drama">IP 微剧场</button>
+              </div>
+
+              <div class="sheet-scroll">
+                <!-- Sub 1: Physical Merch -->
+                <div class="station-pane" id="spane-merch">
+                  <div class="station-hero-img">
+                    <img src="./assets/v5_merch_board.jpg" alt="星迹银河谷实体文创三件套" />
+                    <span class="station-img-badge">35mm 透卡三层白墨印刷稿已就绪</span>
+                  </div>
+                  <div class="merch-list">
+                    <div class="merch-item">
+                      <div>
+                        <b>35mm 建筑光学透卡</b>
+                        <p>引流爆款 &amp; 民宿入住伴手礼 · 印公网整合码</p>
+                      </div>
+                      <span class="merch-price">¥28–38</span>
+                    </div>
+                    <div class="merch-item">
+                      <div>
+                        <b>北纬 41° 旋转星盘</b>
+                        <p>黄铜铆钉校准 · 亲子与学校科普实操教具</p>
+                      </div>
+                      <span class="merch-price">¥58–68</span>
+                    </div>
+                    <div class="merch-item">
+                      <div>
+                        <b>星空三件套礼盒</b>
+                        <p>含 90mm 珠光《星迹》压重摆件 · 影都零售</p>
+                      </div>
+                      <span class="merch-price">¥128–168</span>
+                    </div>
+                  </div>
+                  <div class="glass-card">
+                    <div class="ctrl-label">选择合作 / 预订通道（演示端侧即时生成凭证）</div>
+                    <div class="chip-row" id="merch-channel-chips" style="margin-top:6px;">
+                      <button type="button" class="chip active" data-chan="游客零售预订">游客零售</button>
+                      <button type="button" class="chip" data-chan="汤河口民宿批采(7:3)">民宿批采 7:3</button>
+                      <button type="button" class="chip" data-chan="学校/机构研学团购">研学团购</button>
+                    </div>
+                    <button type="button" class="primary-cta compact-cta" id="btn-merch-reserve" style="margin-top:10px;">生成汤河口星光预约凭证 ✦</button>
+                    <div class="voucher-box" id="merch-voucher" hidden></div>
+                  </div>
+                </div>
+
+                <!-- Sub 2: Homestay Co-Branding -->
+                <div class="station-pane" id="spane-homestay" hidden>
+                  <div class="station-hero-img">
+                    <img src="./assets/v5_homestay.jpg" alt="汤河口精品民宿露台透卡联名实景" />
+                    <span class="station-img-badge">汤河口联名民宿 · 住客零费用获客闭环</span>
+                  </div>
+                  <div class="glass-card hs-card">
+                    <div class="micro-label">住客房卡联名码核销演示（体验码：THK-791）</div>
+                    <div class="hs-input-row">
+                      <input type="text" id="homestay-code-input" value="THK-791" placeholder="输入民宿联名码" />
+                      <button type="button" class="focus-cta" id="btn-verify-homestay">立即核销</button>
+                    </div>
+                    <div class="hs-status" id="homestay-status">未核销：核销后立即解锁「汤河口联名民宿 · 住客尊享」35mm 联名底片水印与免费领透卡凭证。</div>
+                  </div>
+                  <div class="glass-card">
+                    <div class="trail-mini-head" style="margin-bottom:6px;">为什么汤河口民宿愿意联动？</div>
+                    <p class="station-copy">1. <strong>帮民宿留过夜</strong>：解决晚饭后缺夜间标杆体验的痛点，提升小院房价与复购。<br />2. <strong>帮我们免费获客</strong>：民宿低价批采透卡送住客（或前台 7:3 代销分润），零广告投流直达高价值过夜客。</p>
+                  </div>
+                </div>
+
+                <!-- Sub 3: Youth & Family Astronomy Study Tour -->
+                <div class="station-pane" id="spane-study" hidden>
+                  <div class="station-hero-img">
+                    <img src="./assets/v5_study.jpg" alt="亲子家庭与青少年星空科普研学实景" />
+                    <span class="station-img-badge">晴夜 A 计划 + 阴雨 360° 全景 B 计划 · 全年可开课</span>
+                  </div>
+                  <div class="glass-card">
+                    <div class="trail-head-row" style="margin-bottom:8px;">
+                      <span class="trail-mini-head">北纬 40.88° 银河谷 3 步研学任务卡</span>
+                      <span class="moon-badge">¥98–168 / 套</span>
+                    </div>
+                    <div class="study-tasks" id="study-tasks">
+                      <label class="study-task"><input type="checkbox" checked /><span><b>01 坡脚辨方向</b>：识别半环星门五处实测方位与海拔</span></label>
+                      <label class="study-task"><input type="checkbox" /><span><b>02 石阶读光年</b>：沿 130m 路标计算五车二 42.9 光年之旅</span></label>
+                      <label class="study-task"><input type="checkbox" /><span><b>03 山顶实操认星</b>：手转 41° 星盘 + 冲印 35mm 研学结业底片</span></label>
+                    </div>
+                    <div class="tel-cta-row" style="margin-top:10px;">
+                      <button type="button" class="ghost-action-btn" id="btn-launch-kids-agent">唤起小星科普模式</button>
+                      <button type="button" class="primary-cta compact-cta" id="btn-study-book">机构/学校教具包对接 ✦</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Sub 4: IP Micro-Drama Theater -->
+                <div class="station-pane" id="spane-drama" hidden>
+                  <div class="station-hero-img">
+                    <img src="./assets/v5_drama.jpg" alt="星迹银河谷 AI 星空科普微短剧剧照" />
+                    <span class="station-img-badge">北电跨界叙事 × Vodex 工作台 · 30–60s 轻量周更</span>
+                  </div>
+                  <div class="drama-list" id="drama-list"></div>
+                  <div class="glass-card">
+                    <p class="station-copy"><strong>公域种草飞轮</strong>：用极低成本 AI 微短剧讲《星迹》与汤河口四季星空故事，在抖音/小红书挂同一个二维码，直接导流线上文创购买与周末住汤河口民宿。</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Discreet Local-Only MiniMax-M4 Stage Device Configuration Modal (ZERO key in repo!) -->
+          <div class="modal-backdrop" id="mm-config-modal" hidden>
+            <div class="modal-sheet">
+              <div class="modal-head">
+                <div>
+                  <div class="micro-tag">STAGE DEVICE · 仅存本机浏览器 localStorage</div>
+                  <h3>连接国内 MiniMax-M4 实时引擎</h3>
+                </div>
+                <button class="icon-close" id="btn-close-mm-cfg" aria-label="关闭">✕</button>
+              </div>
+              <p class="station-copy">填入你的 MiniMax API Key 即可在本机开启真实 <strong>MiniMax-M4</strong> 自由对话与空间操控；留空或断网时自动使用端侧星历 Agent（绝不上传至任何第三方代码仓）。</p>
+              <label class="mm-field">
+                <span>接口地址（国内开放平台）</span>
+                <input type="url" id="mm-url-input" placeholder="https://api.minimax.cn/v1/chat/completions" />
+              </label>
+              <label class="mm-field">
+                <span>模型名称</span>
+                <input type="text" id="mm-model-input" placeholder="MiniMax-M4" />
+              </label>
+              <label class="mm-field">
+                <span>MiniMax API Key（仅存于本机）</span>
+                <input type="password" id="mm-key-input" placeholder="粘贴 Key，留空则切回端侧离线模式" autocomplete="off" />
+              </label>
+              <div class="export-actions">
+                <button type="button" class="ghost-action-btn" id="btn-mm-clear">恢复端侧离线</button>
+                <button type="button" class="primary-cta compact-cta" id="btn-mm-save">保存并启用</button>
+              </div>
+            </div>
+          </div>
+
           <!-- WeChat & iOS Safari Native Long-Press Export Darkroom Modal -->
           <div class="modal-backdrop" id="export-modal" hidden>
             <div class="modal-sheet export-sheet">
@@ -387,6 +583,7 @@
 
   <script src="./sky.js"></script>
   <script src="./vr.js"></script>
+  <script src="./agent.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

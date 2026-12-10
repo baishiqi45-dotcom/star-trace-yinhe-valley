@@ -1,10 +1,11 @@
-const CACHE_NAME = 'star-trace-yinhe-v4-vr-3';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-1';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.css',
   './sky.js',
   './vr.js',
+  './agent.js',
   './app.js',
   './assets/pano_blue.jpg',
   './assets/pano_night.jpg',
@@ -13,7 +14,11 @@ const CORE_ASSETS = [
   './assets/blue_v3_01.jpg',
   './assets/night_v3_02.jpg',
   './assets/trail_v3_04.jpg',
-  './assets/trails_122813.jpg'
+  './assets/trails_122813.jpg',
+  './assets/v5_homestay.jpg',
+  './assets/v5_study.jpg',
+  './assets/v5_drama.jpg',
+  './assets/v5_merch_board.jpg'
 ];
 
 self.addEventListener('install', (e) => {
@@ -30,6 +35,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((cached) => cached || fetch(e.request).then((res) => {
       if (res && res.status === 200) {
