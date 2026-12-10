@@ -105,6 +105,9 @@
     agentMood: 'idle',
     agentHistory: [],
     lastTopic: '',
+    recentLandmark: null,
+    voiceInputState: 'idle',
+    activeDramaId: '',
     stationSub: 'merch',
     merchChannel: '现场自提',
     homestayUnlocked: false,
@@ -141,10 +144,22 @@
     polaris_sight: 'polaris_ring',
     polaris_ring: 'polaris_ring'
   };
+  const LANDMARK_TO_ALIAS = {
+    star_trace: 'mascot',
+    canopy: 'curtain',
+    stairwell: 'stairs',
+    polaris_ring: 'polaris_sight'
+  };
   let tourTimers = [];
   let moodRelaxTimer = null;
   let pendingSheetTimer = null;
   let voiceLoadingTimer = null;
+  let orbNudgeShowTimer = null;
+  let orbNudgeHideTimer = null;
+  let orbNudgeDismissed = false;
+  let activeSpeakingBtn = null;
+  let dramaDirectorActive = false;
+  let recInterimText = '';
   let agentTurnSeq = 0;
   let brandTapTimes = [];
 
@@ -173,15 +188,45 @@
     return SE.at(state.demoDate, minsToHHMM(state.minutes));
   }
 
-  function toast(msg) {
+  function toast(msg, durationMs = 2200) {
     const el = document.getElementById('toast');
+    if (!el) return;
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+    toast._t = setTimeout(() => el.classList.remove('show'), durationMs);
   }
 
-  function dismissHint() {
+  function dismissOrbNudge() {
+    orbNudgeDismissed = true;
+    clearTimeout(orbNudgeShowTimer);
+    clearTimeout(orbNudgeHideTimer);
+    const el = document.getElementById('orb-nudge');
+    if (el && !el.hidden) {
+      el.classList.add('fade-out');
+      setTimeout(() => { el.hidden = true; }, 440);
+    }
+  }
+
+  function scheduleOrbNudge() {
+    if (orbNudgeDismissed) return;
+    clearTimeout(orbNudgeShowTimer);
+    clearTimeout(orbNudgeHideTimer);
+    orbNudgeShowTimer = setTimeout(() => {
+      if (orbNudgeDismissed || state.sheet !== 'vr' || state.agentOpen) return;
+      const el = document.getElementById('orb-nudge');
+      if (!el) return;
+      el.classList.remove('fade-out');
+      el.hidden = false;
+      orbNudgeHideTimer = setTimeout(() => {
+        el.classList.add('fade-out');
+        setTimeout(() => { el.hidden = true; }, 440);
+      }, 4000);
+    }, 1800);
+  }
+
+  function dismissHint(fromAutoTimer = false) {
+    if (!fromAutoTimer) dismissOrbNudge();
     if (!state.interacted) {
       state.interacted = true;
       const wrap = document.getElementById('vr-hint-wrap');
@@ -556,8 +601,21 @@
     });
   }
 
+  function recordRecentLandmark(lm) {
+    if (!lm) return;
+    state.recentLandmark = {
+      id: lm.id,
+      alias: LANDMARK_TO_ALIAS[lm.id] || lm.id,
+      title: lm.title,
+      kicker: lm.kicker || '',
+      ts: Date.now()
+    };
+    saveAgentContext();
+  }
+
   // ==================== CONTEXTUAL FOCUS CARD ====================
   function showStarFocus(star) {
+    dismissOrbNudge();
     state.selectedStarId = star.id;
     const card = document.getElementById('focus-card');
     document.getElementById('focus-kicker').textContent = `${star.constName} · 距地球约 ${star.ly} 光年 · 视星等 ${star.mag.toFixed(2)}`;
@@ -565,21 +623,33 @@
     document.getElementById('focus-meta').textContent = `${SE.direction(star.az)} ${star.az.toFixed(1)}° · 仰角 ${star.alt.toFixed(1)}°`;
     document.getElementById('focus-desc').textContent = `${SE.fistCue(star.alt)}。${star.note}`;
     document.getElementById('btn-focus-film').hidden = false;
+    const askBtn = document.getElementById('btn-focus-ask');
+    if (askBtn) askBtn.hidden = true;
     card.hidden = false;
+    const orb = document.getElementById('btn-open-agent');
+    if (orb) orb.classList.add('hidden-orb');
   }
 
   function showLandmarkFocus(lm) {
+    dismissOrbNudge();
+    recordRecentLandmark(lm);
     const card = document.getElementById('focus-card');
     document.getElementById('focus-kicker').textContent = lm.kicker;
     document.getElementById('focus-title').textContent = lm.title;
     document.getElementById('focus-meta').textContent = lm.meta;
     document.getElementById('focus-desc').textContent = lm.desc;
     document.getElementById('btn-focus-film').hidden = true;
+    const askBtn = document.getElementById('btn-focus-ask');
+    if (askBtn) askBtn.hidden = false;
     card.hidden = false;
+    const orb = document.getElementById('btn-open-agent');
+    if (orb) orb.classList.add('hidden-orb');
   }
 
   function hideFocusCard() {
     document.getElementById('focus-card').hidden = true;
+    const orb = document.getElementById('btn-open-agent');
+    if (orb) orb.classList.toggle('hidden-orb', state.sheet !== 'vr' || state.agentOpen);
   }
 
   // ==================== 3D ROTATION-MATRIX GYROSCOPE ENGINE (ZERO GIMBAL LOCK, ZERO COMPASS JITTER) ====================
@@ -846,7 +916,7 @@
         if (hintBtn) hintBtn.classList.add('is-passive');
         if (hintTxt) hintTxt.textContent = '360° 陀螺仪已自动开启 · 举起手机环顾';
         if (hintSub) hintSub.textContent = '也可同时划屏 · 点右上角「陀螺仪开」随时可关';
-        setTimeout(dismissHint, 4500);
+        setTimeout(() => dismissHint(true), 4500);
       } else if (state.gyroOn && !gyro.calibrated) {
         recalibrateGyroTo(state.yaw, state.pitch);
       }
@@ -1542,6 +1612,7 @@
     tourTimers.forEach((id) => clearTimeout(id));
     tourTimers = [];
     orbitTour.active = false;
+    dramaDirectorActive = false;
     cancelPendingSheetAction();
     hideDirectorPill();
   }
@@ -1581,12 +1652,26 @@
   function setSpeakingUI(speaking, activeBtn) {
     const dock = document.getElementById('agent-dock');
     const orb = document.getElementById('btn-open-agent');
+    activeSpeakingBtn = speaking ? activeBtn : null;
     if (speaking) setVoiceLoadingUI(false);
     if (dock) dock.classList.toggle('is-speaking', Boolean(speaking));
     if (orb) orb.classList.toggle('is-speaking', Boolean(speaking));
     document.querySelectorAll('[data-read-drama]').forEach((b) => {
-      b.classList.toggle('active', Boolean(speaking && activeBtn === b));
+      const isThis = Boolean(speaking && activeBtn === b);
+      b.classList.toggle('active', isThis);
+      const card = b.closest('.drama-card');
+      if (card) card.classList.toggle('is-playing', isThis);
     });
+    document.querySelectorAll('.amsg-replay').forEach((b) => {
+      b.classList.toggle('is-playing', Boolean(speaking && activeBtn === b));
+    });
+    if (!speaking) {
+      state.activeDramaId = '';
+      if (dramaDirectorActive) {
+        dramaDirectorActive = false;
+        hideDirectorPill();
+      }
+    }
   }
 
   function unlockAgentAudio() {
@@ -1606,9 +1691,10 @@
     }
   }
 
-  function playAgentVoice({ clipId = '', text = '', forceEnabled = false, activeBtn = null } = {}) {
+  function playAgentVoice({ clipId = '', text = '', forceEnabled = false, force = false, activeBtn = null } = {}) {
     if (!Agent) return;
-    const enabled = forceEnabled || state.agentVoice;
+    const isForced = Boolean(force || forceEnabled);
+    const enabled = isForced || state.agentVoice;
     if (!enabled) {
       stopAgentVoice();
       return;
@@ -1619,7 +1705,8 @@
       Agent.playVoice({
         clipId,
         text,
-        enabled: true,
+        enabled: state.agentVoice,
+        force: isForced,
         onStart: () => setSpeakingUI(true, activeBtn),
         onEnd: () => {
           setVoiceLoadingUI(false);
@@ -1631,6 +1718,134 @@
       Agent.speak(text, true);
       setTimeout(() => setSpeakingUI(false, null), Math.min(8000, Math.max(2200, (text || '').length * 180)));
     }
+  }
+
+  // ==================== CROSS-PLATFORM DUAL-TRACK VOICE INPUT UI ====================
+  function updateRecWaveLevel(level) {
+    const wave = document.getElementById('agent-rec-wave');
+    if (!wave) return;
+    wave.classList.remove('is-ambient');
+    const lv = SE.clamp(Number(level) || 0, 0, 1);
+    const weights = [0.55, 0.86, 1.0, 0.84, 0.52];
+    const bars = wave.querySelectorAll('i');
+    bars.forEach((bar, i) => {
+      const h = SE.clamp(0.24 + lv * 0.88 * weights[i % weights.length], 0.22, 1.05);
+      bar.style.setProperty('--lv', h.toFixed(2));
+    });
+  }
+
+  function setVoiceInputUI(mode, detail = {}) {
+    state.voiceInputState = mode || 'idle';
+    const dock = document.getElementById('agent-dock');
+    const form = document.getElementById('agent-form');
+    const recBar = document.getElementById('agent-rec-bar');
+    const recText = document.getElementById('agent-rec-text');
+    const recWave = document.getElementById('agent-rec-wave');
+    const recSend = document.getElementById('btn-rec-send');
+
+    const active = mode === 'requesting' || mode === 'listening' || mode === 'processing';
+    if (dock) dock.classList.toggle('is-listening', active);
+    if (form) form.hidden = active;
+    if (recBar) recBar.hidden = !active;
+
+    if (!active) {
+      recInterimText = '';
+      if (recWave) {
+        recWave.classList.remove('is-ambient');
+        recWave.querySelectorAll('i').forEach((b) => b.style.removeProperty('--lv'));
+      }
+      if (recSend) recSend.disabled = false;
+      return;
+    }
+
+    if (mode === 'requesting') {
+      recInterimText = '';
+      if (recWave) recWave.classList.add('is-ambient');
+      if (recText) recText.textContent = '正在开启麦克风…';
+      if (recSend) recSend.disabled = true;
+    } else if (mode === 'listening') {
+      if (recSend) recSend.disabled = false;
+      if (recWave && detail.mode === 'webspeech') recWave.classList.add('is-ambient');
+      if (recText && !recInterimText) {
+        const sec = String(Math.max(0, Math.floor(detail.elapsedSec || 0))).padStart(2, '0');
+        recText.textContent = `正在聆听… ${sec}s`;
+      }
+    } else if (mode === 'processing') {
+      if (recWave) recWave.classList.add('is-ambient');
+      if (recText) recText.textContent = recInterimText || '正在识别语音…';
+      if (recSend) recSend.disabled = true;
+    }
+  }
+
+  function cancelVoiceInput() {
+    if (Agent && Agent.voiceInput && typeof Agent.voiceInput.cancel === 'function') {
+      try { Agent.voiceInput.cancel(); } catch (_) {}
+    }
+    setVoiceInputUI('idle');
+  }
+
+  function stopVoiceInput() {
+    if (Agent && Agent.voiceInput && typeof Agent.voiceInput.stop === 'function') {
+      try { Agent.voiceInput.stop(); } catch (_) {}
+    } else {
+      setVoiceInputUI('idle');
+    }
+  }
+
+  function startVoiceInput() {
+    stopAgentVoice();
+    unlockAgentAudio();
+    if (state.agentBusy) {
+      toast('小星正在回复中，请稍候片刻');
+      return false;
+    }
+    const vi = Agent && Agent.voiceInput;
+    if (!vi || typeof vi.start !== 'function') {
+      toast('当前环境暂不支持语音输入，可直接打字或使用键盘语音', 2600);
+      const inp = document.getElementById('agent-input');
+      if (inp) inp.focus();
+      return false;
+    }
+    const sup = typeof vi.isSupported === 'function' ? vi.isSupported() : { supported: true };
+    if (!sup || !sup.supported) {
+      toast('当前浏览器暂不支持语音输入，可直接打字或点键盘麦克风', 2600);
+      const inp = document.getElementById('agent-input');
+      if (inp) inp.focus();
+      return false;
+    }
+
+    recInterimText = '';
+    setVoiceInputUI('requesting');
+    vi.start({
+      onState: (st, detail) => setVoiceInputUI(st, detail || {}),
+      onLevel: (lv) => updateRecWaveLevel(lv),
+      onInterim: (txt) => {
+        const clean = (txt || '').trim();
+        if (!clean) return;
+        recInterimText = clean;
+        const recText = document.getElementById('agent-rec-text');
+        if (recText) recText.textContent = clean;
+      },
+      onFinal: (txt) => {
+        setVoiceInputUI('idle');
+        const clean = (txt || '').trim();
+        if (clean) {
+          askXiaoXing(clean);
+        } else {
+          toast('没听清刚才那句话，再说一次或直接打字吧', 2500);
+        }
+      },
+      onError: (err) => {
+        setVoiceInputUI('idle');
+        const tip = (err && err.tip) || '未能开启麦克风，可直接打字或使用键盘语音';
+        toast(tip, 2600);
+        if (!err || err.code === 'denied' || err.code === 'unsupported') {
+          const inp = document.getElementById('agent-input');
+          if (inp) setTimeout(() => inp.focus(), 120);
+        }
+      }
+    });
+    return true;
   }
 
   function openHiddenStageModal() {
@@ -1659,7 +1874,8 @@
         history: state.agentHistory.slice(-MAX_HISTORY_ITEMS),
         persona: state.agentPersona,
         selectedStarId: state.selectedStarId,
-        lastTopic: state.lastTopic || ''
+        lastTopic: state.lastTopic || '',
+        recentLandmark: state.recentLandmark || null
       };
       sessionStorage.setItem(CTX_STORAGE_KEY, JSON.stringify(payload));
     } catch (_) {}
@@ -1683,6 +1899,9 @@
       }
       if (parsed && typeof parsed.lastTopic === 'string') {
         state.lastTopic = parsed.lastTopic;
+      }
+      if (parsed && parsed.recentLandmark && typeof parsed.recentLandmark === 'object' && parsed.recentLandmark.id) {
+        state.recentLandmark = parsed.recentLandmark;
       }
     } catch (_) {}
   }
@@ -1718,6 +1937,9 @@
       blackout: state.blackout,
       nightVision: state.nightVision,
       focusedLandmarkId: landmarkLock.id || '',
+      recentLandmark: state.recentLandmark ? state.recentLandmark.alias : '',
+      recentLandmarkTitle: state.recentLandmark ? state.recentLandmark.title : '',
+      activeSheet: state.sheet,
       homestayUnlocked: state.homestayUnlocked,
       homestayCode: state.homestayCode,
       turnCount: Math.floor(state.agentHistory.length / 2) + 1
@@ -1768,6 +1990,24 @@
     return frow;
   }
 
+  function buildReplayBtn(text, clipId) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'amsg-replay';
+    btn.setAttribute('aria-label', '重听这段');
+    btn.title = '重听这段';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M11 5.5 L6.5 9.5 H3.5 V14.5 H6.5 L11 18.5 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M15 9.2 C16.4 10.6 16.4 13.4 15 14.8 M17.8 6.8 C20.4 9.6 20.4 14.4 17.8 17.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (activeSpeakingBtn === btn) {
+        stopAgentVoice();
+        return;
+      }
+      playAgentVoice({ clipId: clipId || '', text, forceEnabled: true, force: true, activeBtn: btn });
+    });
+    return btn;
+  }
+
   function appendAgentMessage(role, text, opts = {}) {
     const box = document.getElementById('agent-messages');
     if (!box) return null;
@@ -1788,7 +2028,15 @@
 
     const bubble = document.createElement('div');
     bubble.className = 'amsg-bubble';
-    bubble.textContent = text;
+    if (role === 'assistant') {
+      const span = document.createElement('span');
+      span.className = 'amsg-text';
+      span.textContent = text;
+      bubble.appendChild(span);
+      bubble.appendChild(buildReplayBtn(text, opts.voiceClip || ''));
+    } else {
+      bubble.textContent = text;
+    }
     wrap.appendChild(bubble);
 
     if (role === 'assistant' && Array.isArray(opts.followups) && opts.followups.length) {
@@ -1814,7 +2062,14 @@
     const bubble = wrap.querySelector('.amsg-bubble');
     const cueNode = buildCueNode(opts.statusCue || opts.actionLabel);
     if (cueNode && bubble) wrap.insertBefore(cueNode, bubble);
-    if (bubble) bubble.textContent = text;
+    if (bubble) {
+      bubble.innerHTML = '';
+      const span = document.createElement('span');
+      span.className = 'amsg-text';
+      span.textContent = text;
+      bubble.appendChild(span);
+      bubble.appendChild(buildReplayBtn(text, opts.voiceClip || ''));
+    }
 
     if (Array.isArray(opts.followups) && opts.followups.length) {
       if (box) box.querySelectorAll('.amsg-followups').forEach((old) => old.remove());
@@ -1912,6 +2167,7 @@
     cancelCinematicTour();
     const resolvedId = LANDMARK_ALIAS[String(rawId || '').trim().toLowerCase()] || 'star_trace';
     const lm = LANDMARKS.find((x) => x.id === resolvedId) || LANDMARKS[0];
+    recordRecentLandmark(lm);
     setAgentMood('casting', 5000);
 
     // Ensure architectural landmarks (sculpture / crystal curtain / stairwell) are clearly illuminated if currently in full blackout!
@@ -2036,6 +2292,7 @@
   async function askXiaoXing(rawText) {
     const text = (rawText || '').trim();
     if (!text || state.agentBusy || !Agent) return;
+    cancelVoiceInput();
     stopAgentVoice();
     unlockAgentAudio();
     cancelPendingSheetAction();
@@ -2075,7 +2332,8 @@
       settlePendingMessage(pendingWrap, res.reply, {
         statusCue: res.statusCue,
         actionLabel: res.actionLabel,
-        followups: res.followups
+        followups: res.followups,
+        voiceClip: res.voiceClip || ''
       });
 
       const resolvedStar = res.starId ? SE.stars.find((s) => s.id === res.starId) : null;
@@ -2111,6 +2369,7 @@
         role: 'assistant',
         text: res.reply,
         statusCue: res.statusCue || '',
+        voiceClip: res.voiceClip || '',
         followups: Array.isArray(res.followups) ? res.followups.slice(0, 2) : [],
         actionMeta,
         ts: Date.now()
@@ -2158,6 +2417,7 @@
     }
     openSheet('vr');
     dismissHint();
+    dismissOrbNudge();
     hideFocusCard();
     state.agentOpen = true;
     document.getElementById('agent-dock').hidden = false;
@@ -2176,6 +2436,7 @@
         state.agentHistory.forEach((m, idx) => {
           appendAgentMessage(m.role, m.text, {
             statusCue: m.statusCue || (m.actionMeta && m.actionMeta.statusCue) || '',
+            voiceClip: m.voiceClip || '',
             followups: idx === lastAssistantIdx ? (m.followups || []) : [],
             silentScroll: true
           });
@@ -2186,7 +2447,7 @@
         const greet = state.agentPersona === 'kids'
           ? '小朋友你好呀，我是住在山顶的小星✨ 要不要一起关灯找今晚最亮的星？'
           : `你好呀，我是守在 791 米观星台的小星。今晚是${tel.moon.phaseName}，要不要为你熄灯看星？`;
-        appendAgentMessage('assistant', greet);
+        appendAgentMessage('assistant', greet, { voiceClip: 'welcome' });
         if (!suppressWelcomeVoice && state.agentVoice) {
           playAgentVoice({ clipId: 'welcome', text: greet });
         }
@@ -2197,6 +2458,7 @@
   function closeAgentDock() {
     state.agentOpen = false;
     agentTurnSeq++;
+    cancelVoiceInput();
     cancelCinematicTour();
     const dock = document.getElementById('agent-dock');
     if (dock) dock.hidden = true;
@@ -2216,11 +2478,33 @@
     });
   }
 
+  function syncDramaPanorama(dramaId) {
+    state.minutes = 1200;
+    state.blackout = true;
+    const slider = document.getElementById('time-slider');
+    if (slider) slider.value = 1200;
+    setNightVision(false);
+    syncLightLabels();
+    if (dramaId === 'ep01') {
+      const pos = resolveStarPos('capella');
+      state.selectedStarId = pos.id;
+      flyTo(pos.az, SE.clamp(pos.alt, 14, 62), 96, { cinematic: true, lockStarId: pos.id });
+    } else if (dramaId === 'ep03') {
+      const pos = resolveStarPos('polaris');
+      state.selectedStarId = pos.id;
+      flyTo(pos.az, SE.clamp(pos.alt, 18, 62), 94, { cinematic: true, lockStarId: pos.id });
+    } else {
+      // ep02: One-tap blackout revealing the full 791m Yanshan Milky Way!
+      flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV, { cinematic: true });
+    }
+    syncStagePresets();
+  }
+
   function renderDramaCards() {
     const box = document.getElementById('drama-list');
     if (!box || !Agent) return;
     box.innerHTML = Agent.DRAMAS.map((d) => `
-      <div class="drama-card">
+      <div class="drama-card" data-drama-card="${d.id}">
         <div class="drama-head">
           <span class="drama-ep">${d.ep}</span>
           <span class="drama-tag">${d.tag}</span>
@@ -2228,6 +2512,7 @@
         <b>《${d.title}》</b>
         <p class="drama-script">${d.script}</p>
         <div class="drama-actions">
+          <button type="button" class="mini-pill drama-view-vr-btn" data-drama-vr="${d.id}">看背景星空</button>
           <button type="button" class="mini-pill drama-play-btn" data-read-drama="${d.id}">
             <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" style="vertical-align:-1.5px;margin-right:3px;"><path d="M11 5.5 L6.5 9.5 H3.5 V14.5 H6.5 L11 18.5 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M15 9.2 C16.4 10.6 16.4 13.4 15 14.8 M17.8 6.8 C20.4 9.6 20.4 14.4 17.8 17.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>听小星讲这段
           </button>
@@ -2238,9 +2523,33 @@
       btn.addEventListener('click', () => {
         const d = Agent.DRAMAS.find((x) => x.id === btn.dataset.readDrama);
         if (!d) return;
+        if (activeSpeakingBtn === btn) {
+          stopAgentVoice();
+          return;
+        }
+        syncDramaPanorama(d.id);
+        state.activeDramaId = d.id;
         const clipId = d.voiceClip || `drama_${d.id}`;
-        playAgentVoice({ clipId, text: d.script, forceEnabled: true, activeBtn: btn });
-        toast(`小星正在讲《${d.title}》`);
+        playAgentVoice({ clipId, text: d.script, forceEnabled: true, force: true, activeBtn: btn });
+        toast(`小星正在讲《${d.title}》· 背景星空已同步`);
+      });
+    });
+    box.querySelectorAll('[data-drama-vr]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = Agent.DRAMAS.find((x) => x.id === btn.dataset.dramaVr);
+        if (!d) return;
+        const playBtn = box.querySelector(`[data-read-drama="${d.id}"]`);
+        openSheet('vr');
+        const toastEl = document.getElementById('toast');
+        if (toastEl) toastEl.classList.remove('show');
+        syncDramaPanorama(d.id);
+        if (state.activeDramaId !== d.id) {
+          state.activeDramaId = d.id;
+          const clipId = d.voiceClip || `drama_${d.id}`;
+          playAgentVoice({ clipId, text: d.script, forceEnabled: true, force: true, activeBtn: playBtn });
+        }
+        dramaDirectorActive = true;
+        showDirectorPill(`正在播报《${d.title}》· 划屏边听边环顾`);
       });
     });
   }
@@ -2264,6 +2573,8 @@
     if (orb) orb.classList.toggle('hidden-orb', target !== 'vr' || state.agentOpen);
 
     if (target !== 'vr') {
+      dismissOrbNudge();
+      cancelVoiceInput();
       cancelCinematicTour();
       hideFocusCard();
       if (state.agentOpen) {
@@ -2394,7 +2705,7 @@
             gyro.autoPending = false;
             if (hintTxt) hintTxt.textContent = '划屏 360° 环顾 791m 观星台';
             if (hintSub) hintSub.textContent = '右上角可随时切换陀螺仪或暗夜红光';
-            setTimeout(dismissHint, 4200);
+            setTimeout(() => dismissHint(true), 4200);
           }
         }, 2800);
       }
@@ -2403,7 +2714,7 @@
       if (hintBtn) hintBtn.classList.add('is-passive');
       if (hintTxt) hintTxt.textContent = '拖动画面 · 360° 环顾 791m 观星台';
       if (hintSub) hintSub.textContent = '手机扫码自动体验陀螺仪体感 · 右上角随时开关';
-      setTimeout(dismissHint, 5500);
+      setTimeout(() => dismissHint(true), 5500);
     }
 
     // Top HUD & Bottom Capsule controls (with discreet 5-tap stage host Easter egg on top-left brand pill!)
@@ -2526,14 +2837,24 @@
       });
     });
 
-    // V5 Living 小星 Companion Dock & Hidden Stage Engine Config Bindings
-    document.getElementById('btn-open-agent').addEventListener('click', () => {
+    // V5 Living 小星 Companion Dock, Voice Input & Hidden Stage Engine Config Bindings
+    const openAgentFromTrigger = () => {
+      dismissOrbNudge();
       const box = document.getElementById('agent-messages');
       const willPlayWelcomeNow = Boolean(box && box.children.length === 0 && state.agentHistory.length === 0 && state.agentVoice);
       if (!willPlayWelcomeNow) unlockAgentAudio();
       openAgentDock();
-    });
+    };
+    document.getElementById('btn-open-agent').addEventListener('click', openAgentFromTrigger);
+    const orbNudgeBtn = document.getElementById('orb-nudge');
+    if (orbNudgeBtn) orbNudgeBtn.addEventListener('click', openAgentFromTrigger);
     document.getElementById('btn-close-agent').addEventListener('click', closeAgentDock);
+    const micBtn = document.getElementById('btn-agent-mic');
+    if (micBtn) micBtn.addEventListener('click', () => startVoiceInput());
+    const recCancelBtn = document.getElementById('btn-rec-cancel');
+    if (recCancelBtn) recCancelBtn.addEventListener('click', () => cancelVoiceInput());
+    const recSendBtn = document.getElementById('btn-rec-send');
+    if (recSendBtn) recSendBtn.addEventListener('click', () => stopVoiceInput());
     document.getElementById('btn-agent-voice').addEventListener('click', () => {
       state.agentVoice = !state.agentVoice;
       state.voiceEnabled = state.agentVoice;
@@ -2684,6 +3005,16 @@
     // Focus popover actions
     document.getElementById('btn-focus-close').addEventListener('click', hideFocusCard);
     document.getElementById('btn-focus-film').addEventListener('click', () => openSheet('film'));
+    const focusAskBtn = document.getElementById('btn-focus-ask');
+    if (focusAskBtn) {
+      focusAskBtn.addEventListener('click', () => {
+        const lm = state.recentLandmark;
+        hideFocusCard();
+        unlockAgentAudio();
+        openAgentDock(false, true);
+        askXiaoXing(lm ? `介绍一下${lm.title}是怎么设计的？` : '介绍一下观星台的空间设计亮点');
+      });
+    }
 
     // Dome controls
     document.getElementById('btn-reset-north').addEventListener('click', () => {
@@ -2829,6 +3160,8 @@
       const initAsk = params.get('ask');
       openAgentDock(params.get('kids') === '1', Boolean(initAsk));
       if (initAsk) askXiaoXing(initAsk);
+    } else if (!initTab) {
+      scheduleOrbNudge();
     }
     startRenderLoop();
 
@@ -2839,6 +3172,8 @@
       runCinematicTour, cancelCinematicTour, startPanoramicOrbit, focusLandmarkById,
       executeAgentAction, exportFilmCard,
       openHiddenStageModal, playAgentVoice, stopAgentVoice,
+      startVoiceInput, stopVoiceInput, cancelVoiceInput, setVoiceInputUI, updateRecWaveLevel,
+      syncDramaPanorama, recordRecentLandmark, showLandmarkFocus, showStarFocus, hideFocusCard, dismissOrbNudge, scheduleOrbNudge,
       saveAgentContext, restoreAgentContext, clearAgentContext,
       gauge: SE.gauge, moonInfo: SE.moonInfo
     };

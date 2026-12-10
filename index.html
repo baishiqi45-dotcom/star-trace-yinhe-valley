@@ -135,6 +135,12 @@
             <div class="vr-hint-sub" id="vr-hint-sub">划屏也能环顾 · 右上可随时开关</div>
           </div>
 
+          <!-- Gentle 1.8s First-Screen Onboarding Micro-Bubble (auto-fades in 4s) -->
+          <button type="button" class="orb-nudge" id="orb-nudge" hidden aria-label="点我语音带你逛星空">
+            <span class="nudge-spark" aria-hidden="true">✦</span>
+            <span>点我 · 语音带你逛星空</span>
+          </button>
+
           <!-- Floating Living 小星 Companion Orb -->
           <button type="button" class="agent-orb" id="btn-open-agent" data-mood="idle" title="唤醒星空伙伴小星">
             <span class="orb-aura" aria-hidden="true"></span>
@@ -177,10 +183,28 @@
               <button type="button" class="agent-chip" data-ask="现在切到白天下午看看木楼长啥样">看白天木楼</button>
             </div>
 
-            <form class="agent-form" id="agent-form">
-              <input type="text" id="agent-input" placeholder="想看哪颗星，或让我帮你熄灯…" autocomplete="off" />
-              <button type="submit" class="agent-send" id="btn-agent-send">发送</button>
-            </form>
+            <div class="agent-composer" id="agent-composer">
+              <form class="agent-form" id="agent-form">
+                <button type="button" class="agent-mic-btn" id="btn-agent-mic" aria-label="语音输入" title="点击说话，语音问小星">
+                  <span class="mic-ring" aria-hidden="true"></span>
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <rect x="9" y="3.5" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.65"/>
+                    <path d="M5.5 11.5 C5.5 15.2 8.4 18 12 18 C15.6 18 18.5 15.2 18.5 11.5 M12 18 V21 M9.2 21 H14.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <input type="text" id="agent-input" placeholder="说句话或打字问小星…" autocomplete="off" />
+                <button type="submit" class="agent-send" id="btn-agent-send">发送</button>
+              </form>
+
+              <div class="agent-rec-bar" id="agent-rec-bar" hidden aria-live="polite">
+                <button type="button" class="rec-cancel-btn" id="btn-rec-cancel">取消</button>
+                <div class="rec-center">
+                  <span class="rec-wave" id="agent-rec-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+                  <span class="rec-text" id="agent-rec-text">正在聆听… 00s</span>
+                </div>
+                <button type="button" class="rec-send-btn" id="btn-rec-send">说完发送</button>
+              </div>
+            </div>
           </section>
 
           <!-- Contextual Floating Pin / Star Focus Card -->
@@ -195,6 +219,7 @@
             </div>
             <div class="focus-actions">
               <button class="focus-cta" id="btn-focus-film">冲印此星 ✦</button>
+              <button class="focus-cta" id="btn-focus-ask" hidden>问小星 ✦</button>
               <button class="focus-close" id="btn-focus-close" aria-label="关闭">✕</button>
             </div>
           </div>

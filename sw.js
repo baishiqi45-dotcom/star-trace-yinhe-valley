@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-5';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-6';
 const NETWORK_TIMEOUT_MS = 2500;
 
 const APP_SHELL_ASSETS = [
@@ -173,7 +173,6 @@ self.addEventListener('install', (e) => {
         )
       );
       await cache.addAll(STATIC_MEDIA_ASSETS);
-      // Fetch fresh zero-pitch studio voice MP3s with no-cache to flush old audio cache cleanly
       await Promise.allSettled(
         VOICE_ASSETS.map((url) => cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {}))
       );
@@ -190,6 +189,7 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  // Never intercept POST/PUT/DELETE or cross-origin requests (e.g., vodex.studio /chat, /tts, /asr)
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;

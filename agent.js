@@ -5,12 +5,15 @@
   const DEFAULT_DIRECT_MINIMAX_URL = 'https://api.minimax.cn/v1/chat/completions';
   const DEFAULT_PROXY_URL = 'https://vodex.studio/api/star-trace/chat';
   const DEFAULT_TTS_PROXY_URL = 'https://vodex.studio/api/star-trace/tts';
+  const DEFAULT_ASR_PROXY_URL = 'https://vodex.studio/api/star-trace/asr';
   const DEFAULT_PROXY_HEALTH_URL = 'https://vodex.studio/api/star-trace/health';
   const DEFAULT_MINIMAX_URL = DEFAULT_PROXY_URL;
   const DEFAULT_MINIMAX_MODEL = 'MiniMax-M2.7-highspeed';
 
   const LIVE_TIMEOUT_MS = 9500;
   const TTS_TIMEOUT_MS = 5000;
+  const ASR_TIMEOUT_MS = 5500;
+  const VOICE_INPUT_MAX_MS = 12000;
   const HEALTH_TIMEOUT_MS = 1800;
   const PROXY_HEALTH_TTL_MS = 30000;
   const MAX_HISTORY_MESSAGES = 40; // 20 full turns verbatim; earlier turns compressed into rolling ledger
@@ -18,6 +21,7 @@
   const STORAGE_KEY_API = 'st_minimax_api_key_v1';
   const STORAGE_KEY_URL = 'st_minimax_api_url_v1';
   const STORAGE_KEY_TTS_URL = 'st_minimax_tts_url_v1';
+  const STORAGE_KEY_ASR_URL = 'st_minimax_asr_url_v1';
   const STORAGE_KEY_MODEL = 'st_minimax_model_v1';
 
   // 44-byte valid silent PCM WAV for synchronous iOS Safari / WeChat audio gesture unlock
@@ -270,19 +274,22 @@
     try {
       if (typeof location === 'undefined' || !hasStorage()) return;
       const h = location.hash || '';
-      if (!h.includes('mmkey=') && !h.includes('mmurl=') && !h.includes('mmmodel=') && !h.includes('mmtts=')) return;
+      if (!h.includes('mmkey=') && !h.includes('mmurl=') && !h.includes('mmmodel=') && !h.includes('mmtts=') && !h.includes('mmasr=')) return;
       const p = new URLSearchParams(h.replace(/^#/, ''));
       const k = (p.get('mmkey') || '').trim();
       const u = (p.get('mmurl') || '').trim();
       const t = (p.get('mmtts') || '').trim();
+      const a = (p.get('mmasr') || '').trim();
       const m = (p.get('mmmodel') || '').trim();
       if (k) localStorage.setItem(STORAGE_KEY_API, k);
       if (u) localStorage.setItem(STORAGE_KEY_URL, u);
       if (t) localStorage.setItem(STORAGE_KEY_TTS_URL, t);
+      if (a) localStorage.setItem(STORAGE_KEY_ASR_URL, a);
       if (m) localStorage.setItem(STORAGE_KEY_MODEL, m);
       p.delete('mmkey');
       p.delete('mmurl');
       p.delete('mmtts');
+      p.delete('mmasr');
       p.delete('mmmodel');
       const rest = p.toString();
       if (typeof history !== 'undefined' && history.replaceState) {
@@ -298,6 +305,7 @@
           apiKey: '',
           apiUrl: DEFAULT_MINIMAX_URL,
           ttsUrl: DEFAULT_TTS_PROXY_URL,
+          asrUrl: DEFAULT_ASR_PROXY_URL,
           model: DEFAULT_MINIMAX_MODEL,
           hasCustomModel: false
         };
@@ -307,6 +315,7 @@
         apiKey: (localStorage.getItem(STORAGE_KEY_API) || '').trim(),
         apiUrl: (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_MINIMAX_URL).trim(),
         ttsUrl: (localStorage.getItem(STORAGE_KEY_TTS_URL) || DEFAULT_TTS_PROXY_URL).trim(),
+        asrUrl: (localStorage.getItem(STORAGE_KEY_ASR_URL) || DEFAULT_ASR_PROXY_URL).trim(),
         model: storedModel || DEFAULT_MINIMAX_MODEL,
         hasCustomModel: Boolean(storedModel)
       };
@@ -315,13 +324,14 @@
         apiKey: '',
         apiUrl: DEFAULT_MINIMAX_URL,
         ttsUrl: DEFAULT_TTS_PROXY_URL,
+        asrUrl: DEFAULT_ASR_PROXY_URL,
         model: DEFAULT_MINIMAX_MODEL,
         hasCustomModel: false
       };
     }
   }
 
-  function saveConfig({ apiKey, apiUrl, ttsUrl, model } = {}) {
+  function saveConfig({ apiKey, apiUrl, ttsUrl, asrUrl, model } = {}) {
     proxyHealthCache = null;
     try {
       if (hasStorage()) {
@@ -340,6 +350,11 @@
           if (cleanT) localStorage.setItem(STORAGE_KEY_TTS_URL, cleanT);
           else localStorage.removeItem(STORAGE_KEY_TTS_URL);
         }
+        if (asrUrl !== undefined) {
+          const cleanA = String(asrUrl).trim();
+          if (cleanA) localStorage.setItem(STORAGE_KEY_ASR_URL, cleanA);
+          else localStorage.removeItem(STORAGE_KEY_ASR_URL);
+        }
         if (model !== undefined) {
           const cleanM = String(model).trim();
           if (cleanM) localStorage.setItem(STORAGE_KEY_MODEL, cleanM);
@@ -355,17 +370,20 @@
     const apiKey = rawCfg && rawCfg.apiKey !== undefined ? String(rawCfg.apiKey).trim() : base.apiKey;
     const rawUrl = (rawCfg && rawCfg.apiUrl !== undefined ? String(rawCfg.apiUrl).trim() : base.apiUrl) || DEFAULT_PROXY_URL;
     const rawTtsUrl = (rawCfg && rawCfg.ttsUrl !== undefined ? String(rawCfg.ttsUrl).trim() : base.ttsUrl) || '';
+    const rawAsrUrl = (rawCfg && rawCfg.asrUrl !== undefined ? String(rawCfg.asrUrl).trim() : base.asrUrl) || '';
     const explicitModel = rawCfg && rawCfg.model !== undefined ? String(rawCfg.model).trim() : (base.hasCustomModel ? base.model : '');
 
     const usesDefaultProxy = !apiKey && rawUrl === DEFAULT_PROXY_URL;
     const chatUrl = apiKey && rawUrl === DEFAULT_PROXY_URL ? DEFAULT_DIRECT_MINIMAX_URL : rawUrl;
     const ttsUrl = rawTtsUrl || DEFAULT_TTS_PROXY_URL;
     const usesDefaultTtsProxy = ttsUrl === DEFAULT_TTS_PROXY_URL;
+    const asrUrl = rawAsrUrl || DEFAULT_ASR_PROXY_URL;
+    const usesDefaultAsrProxy = asrUrl === DEFAULT_ASR_PROXY_URL;
 
     const model = explicitModel
       || (usesDefaultProxy && proxyHealthCache && proxyHealthCache.model ? proxyHealthCache.model : DEFAULT_MINIMAX_MODEL);
 
-    return { apiKey, chatUrl, ttsUrl, model, explicitModel, usesDefaultProxy, usesDefaultTtsProxy };
+    return { apiKey, chatUrl, ttsUrl, asrUrl, model, explicitModel, usesDefaultProxy, usesDefaultTtsProxy, usesDefaultAsrProxy };
   }
 
   function hasLiveLLM(overrideCfg) {
@@ -386,7 +404,7 @@
       return proxyHealthInflight;
     }
     if (typeof fetch !== 'function' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-      const offline = { ok: false, chatReady: false, ttsReady: false, latencyMs: 0, model: DEFAULT_MINIMAX_MODEL, checkedAt: now };
+      const offline = { ok: false, chatReady: false, ttsReady: false, asrReady: false, latencyMs: 0, model: DEFAULT_MINIMAX_MODEL, checkedAt: now };
       proxyHealthCache = offline;
       return offline;
     }
@@ -401,7 +419,7 @@
         );
         const latencyMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
         if (!resp || !resp.ok) {
-          proxyHealthCache = { ok: false, chatReady: false, ttsReady: false, latencyMs, model: DEFAULT_MINIMAX_MODEL, checkedAt: Date.now() };
+          proxyHealthCache = { ok: false, chatReady: false, ttsReady: false, asrReady: false, latencyMs, model: DEFAULT_MINIMAX_MODEL, checkedAt: Date.now() };
           return proxyHealthCache;
         }
         const data = await resp.json().catch(() => null);
@@ -409,6 +427,7 @@
           ok: Boolean(data && data.ok),
           chatReady: Boolean(data && data.chatReady),
           ttsReady: Boolean(data && data.ttsReady),
+          asrReady: Boolean(data && data.asrReady),
           model: (data && data.model) || DEFAULT_MINIMAX_MODEL,
           ttsModel: (data && data.ttsModel) || '',
           voiceId: (data && data.voiceId) || '',
@@ -418,7 +437,7 @@
         return proxyHealthCache;
       } catch (_) {
         const latencyMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
-        proxyHealthCache = { ok: false, chatReady: false, ttsReady: false, latencyMs, model: DEFAULT_MINIMAX_MODEL, checkedAt: Date.now() };
+        proxyHealthCache = { ok: false, chatReady: false, ttsReady: false, asrReady: false, latencyMs, model: DEFAULT_MINIMAX_MODEL, checkedAt: Date.now() };
         return proxyHealthCache;
       } finally {
         proxyHealthInflight = null;
@@ -477,6 +496,13 @@
         ? (t.minutes < 1035 ? '午后晴光' : t.minutes < 1165 ? '蓝调星幕' : '游览微光')
         : '蓝调星幕';
 
+    const rawRecentLm = t.recentLandmark && typeof t.recentLandmark === 'object'
+      ? (t.recentLandmark.id || t.recentLandmark.landmarkId || '')
+      : t.recentLandmark;
+    const recentLandmarkId = normalizeLandmarkId(rawRecentLm);
+    const recentLandmark = recentLandmarkId ? LANDMARKS[recentLandmarkId] : null;
+    const activeSheet = typeof t.activeSheet === 'string' && t.activeSheet.trim() ? t.activeSheet.trim() : 'vr';
+
     return {
       beijingDate: t.beijingDate || sh.date,
       beijingTime: t.beijingTime || sh.time,
@@ -488,6 +514,9 @@
       homestayUnlocked: Boolean(t.homestayUnlocked),
       homestayCode: String(t.homestayCode || (t.homestayUnlocked ? 'THK-791' : '')).trim(),
       selectedStarId: t.selectedStarId || top5[0].id,
+      recentLandmarkId,
+      recentLandmark,
+      activeSheet,
       lightMode
     };
   }
@@ -976,6 +1005,23 @@
       });
     }
 
+    // 0d-2. Bidirectional VR hotspot context follow-up ("这个怎么设计的？" after tapping a 360° landmark!)
+    const activeLmId = tel.recentLandmarkId || ctx.lastLandmarkId;
+    if (activeLmId && LANDMARKS[activeLmId] && /(?:这个|刚才点|刚看|这处|这个地方).*(怎么设计|是什么|介绍|作用|为什么|亮点|干嘛|讲讲)/.test(q)) {
+      const lm = LANDMARKS[activeLmId];
+      return finish({
+        intent: 'focus_landmark',
+        topic: 'landmark',
+        mood: 'guide',
+        landmarkId: lm.id,
+        reply: `你刚才看的是${lm.shortName}！${lm.desc}`,
+        action: 'none',
+        voiceClip: '',
+        statusCue: `✦ ${lm.shortName}`,
+        followups: ['环游观星台', '熄灯看星']
+      });
+    }
+
     // 0e. Explicit idempotent DarkSky Night Vision OFF / ON (ZERO accidental inversion!)
     if (/(关掉|关闭|退出|取消|不要|别开|恢复原色).*(红光|护眼|夜视)|(?:红光|护眼|夜视).*(关掉|关闭|关了|退出|取消)/.test(q)) {
       return finish({
@@ -1453,7 +1499,9 @@
     if (ctx.lastStar && (!ctx.firstStar || ctx.lastStar.id !== ctx.firstStar.id)) {
       memoryLines.push(`最近聊到星体=${ctx.lastStar.name}(${ctx.lastStar.id},${ctx.lastStar.ly}光年)`);
     }
-    if (ctx.lastLandmarkId && LANDMARKS[ctx.lastLandmarkId]) memoryLines.push(`刚看地标=${LANDMARKS[ctx.lastLandmarkId].shortName}`);
+    const recentLm = tel.recentLandmark || (ctx.lastLandmarkId ? LANDMARKS[ctx.lastLandmarkId] : null);
+    if (recentLm) memoryLines.push(`用户刚查看的实体地标=${recentLm.shortName}(${recentLm.id})`);
+    if (tel.activeSheet && tel.activeSheet !== 'vr') memoryLines.push(`当前所在页面=${tel.activeSheet}`);
     if (ctx.lastTopic && ctx.lastTopic !== 'general') memoryLines.push(`上轮话题=${ctx.lastTopic}`);
 
     return [
@@ -1477,7 +1525,7 @@
       '- 打开红光护眼 → a="night_vision_on"；关闭红光 → a="night_vision_off"（严禁搞反！）',
       '- 冲印底片 → a="open_film_capture"；开星盘 → a="open_dome_star"；仅用户明确要求打开驿站分栏时用 open_station_*；普通追问/科普/闲聊/穿衣美食/评委质疑一律 a="none" 绝不乱跳页！',
       '【表达铁律】',
-      '1.先读全部历史再答！「它多远/怎么给8岁小孩讲/合作这个/刚才第5轮锁的哪颗」必须紧扣上文准确承接，绝不失忆。',
+      '1.先读全部历史与实时环境再答！「它多远/怎么给8岁小孩讲/合作这个/这个怎么设计的/刚才第5轮锁的哪颗」必须紧扣上文与用户刚查看的地标准确承接，绝不失忆。',
       '2.说自然人话：日常回复30–55字清脆利落；复杂科普/穿衣美食/评委质疑可自然展开到60–95字把话讲透，绝不电报体、绝不回避问题。',
       '3.禁黑话：绝对禁用API/MiniMax/Agent/Tool/端侧/B计划/零投流/免费获客/7:3/Canvas，也绝不连写“怀柔”与“文旅”。',
       '4.只输出紧凑纯JSON（禁markdown围栏和多余文字）：{"r":"回复","a":"动作","s":"星体id或空串","l":"地标id或空串","c":"≤14字单行状态标","q":["用户点按发出的短追问1(≤7字)","短追问2(≤7字)"]}',
@@ -2222,9 +2270,9 @@
     }
   }
 
-  async function playVoice({ clipId = '', text = '', enabled = true, onStart, onEnd } = {}) {
+  async function playVoice({ clipId = '', text = '', enabled = true, force = false, onStart, onEnd } = {}) {
     stopVoice();
-    if (!enabled) return { ok: false, tier: 'muted' };
+    if (!enabled && !force) return { ok: false, tier: 'muted' };
     const cleanClip = clipId && VOICE_CLIPS[clipId] ? clipId : '';
     const cleanText = String(text || '').trim();
     if (!cleanClip && !cleanText) return { ok: false, tier: 'empty' };
@@ -2323,6 +2371,503 @@
     playVoice({ clipId: '', text, enabled: true, onStart: hooks.onStart, onEnd: hooks.onEnd });
   }
 
+  // ==================== DUAL-TRACK CROSS-PLATFORM VOICE INPUT (WEBSPEECH + MEDIARECORDER -> /ASR) ====================
+  let viState = 'idle'; // 'idle' | 'requesting' | 'listening' | 'processing'
+  let viToken = 0;
+  let viRecognition = null;
+  let viRecorder = null;
+  let viStream = null;
+  let viAudioCtx = null;
+  let viAnalyser = null;
+  let viLevelTimer = null;
+  let viMaxTimer = null;
+  let viElapsedTimer = null;
+  let viSilenceTimer = null;
+  let viCallbacks = null;
+  let viStartedAt = 0;
+  let viChunks = [];
+  let viMimeType = '';
+  let viShouldSubmit = false;
+  let viFinalDelivered = false;
+  let viUploadAbort = null;
+  let viWebSpeechBlocked = false;
+
+  function setVoiceInputState(nextState, detail = {}) {
+    viState = nextState;
+    if (viCallbacks && typeof viCallbacks.onState === 'function') {
+      try { viCallbacks.onState(nextState, detail); } catch (_) {}
+    }
+  }
+
+  function detectVoiceInputSupport() {
+    const hasWin = typeof window !== 'undefined';
+    const hasNav = typeof navigator !== 'undefined';
+    const SpeechRec = hasWin ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
+    const hasWebSpeech = Boolean(SpeechRec);
+    const hasRecorder = Boolean(
+      hasNav
+      && navigator.mediaDevices
+      && typeof navigator.mediaDevices.getUserMedia === 'function'
+      && typeof MediaRecorder !== 'undefined'
+    );
+    const ua = hasNav && navigator.userAgent ? navigator.userAgent : '';
+    const isIOSOrWeChat = /(iPhone|iPad|iPod|MicroMessenger)/i.test(ua);
+    const asrReady = Boolean(proxyHealthCache && proxyHealthCache.asrReady);
+
+    let mode = 'none';
+    if (isIOSOrWeChat) {
+      if (hasRecorder) mode = 'recorder';
+      else if (hasWebSpeech) mode = 'webspeech';
+    } else if (hasWebSpeech) {
+      mode = 'webspeech';
+    } else if (hasRecorder) {
+      mode = 'recorder';
+    }
+
+    return {
+      supported: mode !== 'none',
+      mode,
+      hasWebSpeech,
+      hasRecorder,
+      isIOSOrWeChat,
+      asrReady
+    };
+  }
+
+  function pickRecorderMimeType(isIOS) {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+    const candidates = isIOS
+      ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+      : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    for (const mime of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) return mime;
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  function releaseMediaResources() {
+    if (viLevelTimer !== null) {
+      clearInterval(viLevelTimer);
+      viLevelTimer = null;
+    }
+    if (viMaxTimer !== null) {
+      clearTimeout(viMaxTimer);
+      viMaxTimer = null;
+    }
+    if (viElapsedTimer !== null) {
+      clearInterval(viElapsedTimer);
+      viElapsedTimer = null;
+    }
+    if (viSilenceTimer !== null) {
+      clearTimeout(viSilenceTimer);
+      viSilenceTimer = null;
+    }
+    if (viStream) {
+      try {
+        viStream.getTracks().forEach((tr) => {
+          try { tr.stop(); } catch (_) {}
+        });
+      } catch (_) {}
+      viStream = null;
+    }
+    if (viAudioCtx) {
+      try {
+        if (typeof viAudioCtx.close === 'function' && viAudioCtx.state !== 'closed') {
+          viAudioCtx.close().catch(() => {});
+        }
+      } catch (_) {}
+      viAudioCtx = null;
+      viAnalyser = null;
+    }
+    if (viCallbacks && typeof viCallbacks.onLevel === 'function') {
+      try { viCallbacks.onLevel(0); } catch (_) {}
+    }
+  }
+
+  function emitVoiceInputError(token, code, tip) {
+    if (token !== viToken) return;
+    const cb = viCallbacks;
+    releaseMediaResources();
+    viRecognition = null;
+    viRecorder = null;
+    setVoiceInputState('idle', { code });
+    viCallbacks = null;
+    if (cb && typeof cb.onError === 'function') {
+      try { cb.onError({ code, tip }); } catch (_) {}
+    }
+  }
+
+  function emitVoiceInputFinal(token, rawText) {
+    if (token !== viToken || viFinalDelivered) return;
+    const clean = String(rawText || '').trim();
+    if (!clean) {
+      emitVoiceInputError(token, 'empty', '没太听清刚刚的话，可以靠近一点再说一次。');
+      return;
+    }
+    viFinalDelivered = true;
+    const cb = viCallbacks;
+    releaseMediaResources();
+    viRecognition = null;
+    viRecorder = null;
+    setVoiceInputState('idle', { text: clean });
+    viCallbacks = null;
+    if (cb && typeof cb.onFinal === 'function') {
+      try { cb.onFinal(clean); } catch (_) {}
+    }
+  }
+
+  async function uploadRecordedAudio(blob, mimeType, token) {
+    if (token !== viToken) return;
+    if (!blob || blob.size < 400) {
+      emitVoiceInputError(token, 'empty', '说话时间太短啦，再点麦克风多说两个字吧。');
+      return;
+    }
+    if (blob.size > 2 * 1024 * 1024) {
+      emitVoiceInputError(token, 'network', '这段录音太长啦，请控制在 12 秒以内再试。');
+      return;
+    }
+
+    const ep = resolveRuntimeEndpoints();
+    if (ep.usesDefaultAsrProxy) {
+      const h = await probeProxyHealth(false);
+      if (token !== viToken) return;
+      if (!h.asrReady) {
+        emitVoiceInputError(token, 'unsupported', '当前网络暂未连通语音转写，可以直接打字或用键盘听写问小星。');
+        return;
+      }
+    }
+
+    setVoiceInputState('processing', { mode: 'recorder' });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    viUploadAbort = controller;
+    let timerId = null;
+
+    try {
+      const timeoutPromise = new Promise((_, reject) => {
+        timerId = setTimeout(() => {
+          if (controller) {
+            try { controller.abort(); } catch (_) {}
+          }
+          const e = new Error('Timeout');
+          e.code = 'timeout';
+          reject(e);
+        }, ASR_TIMEOUT_MS);
+      });
+
+      const contentType = (mimeType || blob.type || 'audio/webm').split(';')[0] || 'audio/webm';
+      const fetchOpts = {
+        method: 'POST',
+        headers: { 'Content-Type': contentType },
+        body: blob
+      };
+      if (controller) fetchOpts.signal = controller.signal;
+
+      const resp = await Promise.race([fetch(ep.asrUrl, fetchOpts), timeoutPromise]);
+      if (token !== viToken) return;
+      if (!resp || !resp.ok) {
+        emitVoiceInputError(token, 'network', '语音识别网络有点慢，可以直接打字问小星。');
+        return;
+      }
+      const data = await resp.json().catch(() => null);
+      const text = data && (data.ok !== false) && typeof data.text === 'string' ? data.text.trim() : '';
+      if (!text) {
+        emitVoiceInputError(token, 'empty', '没太听清刚刚的话，可以靠近一点再说一次。');
+        return;
+      }
+      emitVoiceInputFinal(token, text);
+    } catch (_) {
+      emitVoiceInputError(token, 'network', '语音识别网络有点慢，可以直接打字问小星。');
+    } finally {
+      if (timerId !== null) clearTimeout(timerId);
+      if (viUploadAbort === controller) viUploadAbort = null;
+    }
+  }
+
+  async function startRecorderTrack(token, isIOS) {
+    if (token !== viToken) return;
+    setVoiceInputState('requesting', { mode: 'recorder' });
+
+    const ep = resolveRuntimeEndpoints();
+    if (ep.usesDefaultAsrProxy) {
+      // Only bail out synchronously if health cache is fresh and explicitly reports asrReady === false;
+      // otherwise invoke getUserMedia immediately inside the iOS Safari user gesture and warm health in parallel.
+      const cacheFresh = (Date.now() - proxyHealthCache.checkedAt) < PROXY_HEALTH_TTL_MS;
+      if (cacheFresh && proxyHealthCache.ok && !proxyHealthCache.asrReady) {
+        emitVoiceInputError(token, 'unsupported', '语音转写服务暂不可用，可直接用键盘语音或打字问小星。');
+        return;
+      }
+      if (!cacheFresh) probeProxyHealth(false).catch(() => {});
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      if (token !== viToken) {
+        stream.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) {} });
+        return;
+      }
+      viStream = stream;
+      viChunks = [];
+      viShouldSubmit = false;
+      viMimeType = pickRecorderMimeType(isIOS);
+
+      const opts = viMimeType ? { mimeType: viMimeType } : undefined;
+      const recorder = opts ? new MediaRecorder(stream, opts) : new MediaRecorder(stream);
+      viRecorder = recorder;
+      if (!viMimeType && recorder.mimeType) viMimeType = recorder.mimeType;
+
+      // Wire real-time volume meter via AudioContext + AnalyserNode
+      try {
+        const AC = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
+        if (AC) {
+          viAudioCtx = new AC();
+          if (viAudioCtx.state === 'suspended' && typeof viAudioCtx.resume === 'function') {
+            viAudioCtx.resume().catch(() => {});
+          }
+          const src = viAudioCtx.createMediaStreamSource(stream);
+          viAnalyser = viAudioCtx.createAnalyser();
+          viAnalyser.fftSize = 256;
+          src.connect(viAnalyser);
+          const dataArr = new Uint8Array(viAnalyser.frequencyBinCount);
+          viLevelTimer = setInterval(() => {
+            if (token !== viToken || !viAnalyser) return;
+            try {
+              viAnalyser.getByteTimeDomainData(dataArr);
+              let sum = 0;
+              for (let i = 0; i < dataArr.length; i++) {
+                const v = (dataArr[i] - 128) / 128;
+                sum += v * v;
+              }
+              const rms = Math.sqrt(sum / dataArr.length);
+              const level = Math.min(1, Math.max(0.05, rms * 3.8));
+              if (viCallbacks && typeof viCallbacks.onLevel === 'function') viCallbacks.onLevel(level);
+            } catch (_) {}
+          }, 55);
+        }
+      } catch (_) {}
+
+      recorder.ondataavailable = (ev) => {
+        if (token !== viToken) return;
+        if (ev && ev.data && (ev.data.size > 0 || ev.data.byteLength > 0)) viChunks.push(ev.data);
+      };
+
+      recorder.onerror = () => {
+        emitVoiceInputError(token, 'network', '录音出现了一点小状况，可以直接打字问小星。');
+      };
+
+      recorder.onstop = () => {
+        const submit = viShouldSubmit;
+        const chunks = viChunks.slice();
+        const mime = viMimeType || 'audio/webm';
+        viRecorder = null;
+        viChunks = [];
+        releaseMediaResources();
+        if (token !== viToken || !submit) return;
+        const blob = new Blob(chunks, { type: mime });
+        uploadRecordedAudio(blob, mime, token);
+      };
+
+      viStartedAt = Date.now();
+      // Start without timeslice so iOS Safari emits one clean, uncorrupted MP4 container on stop()
+      recorder.start();
+      setVoiceInputState('listening', { mode: 'recorder', elapsedSec: 0 });
+
+      viElapsedTimer = setInterval(() => {
+        if (token !== viToken || viState !== 'listening') return;
+        const sec = Math.min(12, Math.floor((Date.now() - viStartedAt) / 1000));
+        setVoiceInputState('listening', { mode: 'recorder', elapsedSec: sec });
+      }, 500);
+
+      viMaxTimer = setTimeout(() => {
+        if (token === viToken && viState === 'listening') voiceInput.stop();
+      }, VOICE_INPUT_MAX_MS);
+    } catch (err) {
+      const name = err && err.name ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        emitVoiceInputError(token, 'denied', '未获得麦克风权限，可使用键盘语音或直接打字问小星。');
+      } else {
+        emitVoiceInputError(token, 'unsupported', '当前设备暂不支持网页录音，可以直接打字或用键盘听写问小星。');
+      }
+    }
+  }
+
+  function startWebSpeechTrack(token, support) {
+    if (token !== viToken) return;
+    const SpeechRec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+    if (!SpeechRec) {
+      if (support.hasRecorder) startRecorderTrack(token, support.isIOSOrWeChat);
+      else emitVoiceInputError(token, 'unsupported', '当前浏览器暂不支持语音输入，可以直接打字问小星。');
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      viRecognition = rec;
+      rec.lang = 'zh-CN';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+
+      let finalText = '';
+      let interimText = '';
+      let fallbackTriggered = false;
+
+      setVoiceInputState('requesting', { mode: 'webspeech' });
+
+      rec.onstart = () => {
+        if (token !== viToken) return;
+        viStartedAt = Date.now();
+        setVoiceInputState('listening', { mode: 'webspeech', elapsedSec: 0 });
+        viLevelTimer = setInterval(() => {
+          if (token !== viToken || viState !== 'listening') return;
+          const base = (finalText || interimText) ? 0.52 : 0.16;
+          const level = Math.min(1, base + Math.random() * 0.34);
+          if (viCallbacks && typeof viCallbacks.onLevel === 'function') viCallbacks.onLevel(level);
+        }, 90);
+        viElapsedTimer = setInterval(() => {
+          if (token !== viToken || viState !== 'listening') return;
+          const sec = Math.min(12, Math.floor((Date.now() - viStartedAt) / 1000));
+          setVoiceInputState('listening', { mode: 'webspeech', elapsedSec: sec });
+        }, 500);
+        viMaxTimer = setTimeout(() => {
+          if (token === viToken && viRecognition) {
+            try { viRecognition.stop(); } catch (_) {}
+          }
+        }, VOICE_INPUT_MAX_MS);
+        viSilenceTimer = setTimeout(() => {
+          if (token === viToken && !finalText && !interimText && viRecognition) {
+            try { viRecognition.stop(); } catch (_) {}
+          }
+        }, 7500);
+      };
+
+      rec.onresult = (ev) => {
+        if (token !== viToken) return;
+        if (viSilenceTimer !== null) {
+          clearTimeout(viSilenceTimer);
+          viSilenceTimer = null;
+        }
+        let f = '';
+        let inter = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          const txt = res && res[0] && res[0].transcript ? res[0].transcript : '';
+          if (res.isFinal) f += txt;
+          else inter += txt;
+        }
+        if (f) finalText = f;
+        interimText = inter;
+        const preview = (finalText + interimText).trim();
+        if (preview && viCallbacks && typeof viCallbacks.onInterim === 'function') {
+          try { viCallbacks.onInterim(preview); } catch (_) {}
+        }
+      };
+
+      rec.onerror = (ev) => {
+        if (token !== viToken) return;
+        const errCode = ev && ev.error ? ev.error : '';
+        if (errCode === 'aborted') return;
+        if (errCode === 'not-allowed' || errCode === 'permission-denied') {
+          emitVoiceInputError(token, 'denied', '未获得麦克风权限，可使用键盘语音或直接打字问小星。');
+          return;
+        }
+        if ((errCode === 'service-not-allowed' || errCode === 'network' || errCode === 'audio-capture') && support.hasRecorder && !finalText && !interimText) {
+          if (errCode === 'service-not-allowed' || errCode === 'network') viWebSpeechBlocked = true;
+          fallbackTriggered = true;
+          releaseMediaResources();
+          viRecognition = null;
+          startRecorderTrack(token, support.isIOSOrWeChat);
+          return;
+        }
+        if (errCode === 'no-speech') {
+          emitVoiceInputError(token, 'empty', '没有听到声音，可以靠近一点再点麦克风试试。');
+          return;
+        }
+        emitVoiceInputError(token, 'network', '语音识别暂时不可用，可以直接打字问小星。');
+      };
+
+      rec.onend = () => {
+        if (token !== viToken || fallbackTriggered || viFinalDelivered) return;
+        const combined = (finalText || interimText).trim();
+        if (combined) {
+          emitVoiceInputFinal(token, combined);
+        } else if (viState !== 'idle') {
+          emitVoiceInputError(token, 'empty', '没有听到声音，可以靠近一点再说一次。');
+        }
+      };
+
+      rec.start();
+    } catch (_) {
+      if (support.hasRecorder) startRecorderTrack(token, support.isIOSOrWeChat);
+      else emitVoiceInputError(token, 'unsupported', '当前浏览器暂不支持语音输入，可以直接打字问小星。');
+    }
+  }
+
+  const voiceInput = Object.freeze({
+    isSupported: detectVoiceInputSupport,
+    getState: () => viState,
+    start(callbacks = {}) {
+      // Stop Xiaoxing playback immediately to prevent echo self-recording
+      stopVoice();
+      voiceInput.cancel();
+
+      const token = ++viToken;
+      viCallbacks = callbacks;
+      viFinalDelivered = false;
+      const support = detectVoiceInputSupport();
+      if (!support.supported) {
+        emitVoiceInputError(token, 'unsupported', '当前浏览器暂不支持网页语音输入，可以直接打字或用键盘语音问小星。');
+        return { started: false, mode: 'none' };
+      }
+
+      if (support.mode === 'webspeech' && !(viWebSpeechBlocked && support.hasRecorder)) {
+        startWebSpeechTrack(token, support);
+        return { started: true, mode: 'webspeech' };
+      }
+      startRecorderTrack(token, support.isIOSOrWeChat);
+      return { started: true, mode: 'recorder' };
+    },
+    stop() {
+      if (viState === 'idle') return;
+      if (viRecognition) {
+        try { viRecognition.stop(); } catch (_) {}
+        return;
+      }
+      if (viRecorder && viRecorder.state !== 'inactive') {
+        viShouldSubmit = true;
+        try { viRecorder.stop(); } catch (_) {}
+        return;
+      }
+      if (viState === 'requesting') voiceInput.cancel();
+    },
+    cancel() {
+      viToken++;
+      viShouldSubmit = false;
+      viFinalDelivered = false;
+      if (viUploadAbort) {
+        try { viUploadAbort.abort(); } catch (_) {}
+        viUploadAbort = null;
+      }
+      if (viRecognition) {
+        try { viRecognition.abort(); } catch (_) {}
+        viRecognition = null;
+      }
+      if (viRecorder) {
+        try {
+          if (viRecorder.state !== 'inactive') viRecorder.stop();
+        } catch (_) {}
+        viRecorder = null;
+      }
+      viChunks = [];
+      releaseMediaResources();
+      if (viState !== 'idle') setVoiceInputState('idle', { cancelled: true });
+      viCallbacks = null;
+    }
+  });
+
   absorbHashConfig();
 
   try {
@@ -2343,11 +2888,14 @@
     DEFAULT_DIRECT_MINIMAX_URL,
     DEFAULT_PROXY_URL,
     DEFAULT_TTS_PROXY_URL,
+    DEFAULT_ASR_PROXY_URL,
     DEFAULT_PROXY_HEALTH_URL,
     DEFAULT_MINIMAX_URL,
     DEFAULT_MINIMAX_MODEL,
     LIVE_TIMEOUT_MS,
     TTS_TIMEOUT_MS,
+    ASR_TIMEOUT_MS,
+    VOICE_INPUT_MAX_MS,
     PROXY_HEALTH_TTL_MS,
     MAX_HISTORY_MESSAGES,
     getConfig,
@@ -2361,6 +2909,7 @@
     playVoice,
     stopVoice,
     speak,
+    voiceInput,
     extractJSON,
     stripReasoningTags,
     formatForChineseSpeech,
