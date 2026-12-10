@@ -1,5 +1,6 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-6';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-7';
 const NETWORK_TIMEOUT_MS = 2500;
+let upgradeNavigated = false;
 
 const APP_SHELL_ASSETS = [
   './',
@@ -77,8 +78,12 @@ async function networkFirstWithTimeout(request, isNavigate) {
 
   const netPromise = fetch(request, { cache: 'no-cache' }).then((res) => {
     if (res && res.status === 200 && res.type !== 'opaque') {
-      const storeKey = isNavigate ? './index.html' : request;
-      cache.put(storeKey, res.clone()).catch(() => {});
+      if (isNavigate) {
+        cache.put('./index.html', res.clone()).catch(() => {});
+        cache.put('./', res.clone()).catch(() => {});
+      } else {
+        cache.put(request, res.clone()).catch(() => {});
+      }
     }
     return res;
   });
@@ -164,28 +169,73 @@ async function cacheFirst(request, url) {
   }
 }
 
+async function warmSecondaryAssets() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const secondary = [...STATIC_MEDIA_ASSETS, ...VOICE_ASSETS];
+    await Promise.allSettled(
+      secondary.map(async (url) => {
+        try {
+          const hit = await cache.match(url, { ignoreSearch: true });
+          if (hit) return;
+          await cache.add(new Request(url, { cache: 'no-cache' }));
+        } catch (_) {}
+      })
+    );
+  } catch (_) {}
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await Promise.all(
-        APP_SHELL_ASSETS.map((url) =>
-          cache.add(new Request(url, { cache: 'no-cache' }))
+    caches.open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL_ASSETS.map((url) =>
+            cache.add(new Request(url, { cache: 'reload' }))
+          )
         )
-      );
-      await cache.addAll(STATIC_MEDIA_ASSETS);
-      await Promise.allSettled(
-        VOICE_ASSETS.map((url) => cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {}))
-      );
-    }).then(() => self.skipWaiting())
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    const oldKeys = keys.filter((k) => k !== CACHE_NAME);
+    const isUpgrade = oldKeys.length > 0;
+    await Promise.all(oldKeys.map((k) => caches.delete(k)));
+    await self.clients.claim();
+
+    if (isUpgrade && !upgradeNavigated) {
+      upgradeNavigated = true;
+      const winClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      winClients.forEach((client) => {
+        try {
+          if (client && client.url && new URL(client.url).origin === self.location.origin) {
+            client.postMessage({ type: 'SW_UPGRADED', cache: CACHE_NAME });
+          }
+        } catch (_) {}
+      });
+      // Schedule client.navigate right after activate's waitUntil settles so the SW is
+      // already 'activated' and never deadlocks the queued navigation fetch.
+      setTimeout(() => {
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((liveClients) => {
+          liveClients.forEach((client) => {
+            try {
+              if (!client || !client.url || new URL(client.url).origin !== self.location.origin) return;
+              if (typeof client.navigate === 'function') {
+                Promise.resolve(client.navigate(client.url)).catch(() => {});
+              }
+            } catch (_) {}
+          });
+        }).catch(() => {});
+      }, 0);
+    }
+
+    // Background-warm heavy images & studio MP3s without blocking instant takeover
+    setTimeout(() => { warmSecondaryAssets(); }, 500);
+  })());
 });
 
 self.addEventListener('fetch', (e) => {

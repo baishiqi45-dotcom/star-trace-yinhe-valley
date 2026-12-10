@@ -3179,7 +3179,30 @@
     };
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let swReloadScheduled = false;
+      const triggerSafeUpgradeReload = () => {
+        if (!hadController || swReloadScheduled) return;
+        try {
+          if (sessionStorage.getItem('st_sw_reloaded_v7') === '1') return;
+          sessionStorage.setItem('st_sw_reloaded_v7', '1');
+        } catch (_) {
+          return;
+        }
+        swReloadScheduled = true;
+        location.reload();
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', triggerSafeUpgradeReload);
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        if (ev && ev.data && ev.data.type === 'SW_UPGRADED') {
+          triggerSafeUpgradeReload();
+        }
+      });
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+        })
+        .catch(() => {});
     }
   }
 
