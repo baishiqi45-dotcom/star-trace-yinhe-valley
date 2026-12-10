@@ -2,13 +2,15 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <link rel="preconnect" href="https://vodex.studio" crossorigin />
+  <link rel="preload" as="image" href="https://vodex.studio/star-trace-assets/pano_blue_lite.jpg" fetchpriority="high" crossorigin="anonymous" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#060913" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>星迹·银河谷 · 791m 沉浸全景观星台</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%230b1224'/%3E%3Cpath d='M18 5.5 L21 14 L29.8 14.8 L23 20.6 L25.2 29.5 L18 24.7 L10.8 29.5 L13 20.6 L6.2 14.8 L15 14 Z' fill='%23e8be74'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./app.css?v=20261211g" />
+  <link rel="stylesheet" href="./app.css?v=20261211h" />
 </head>
 <body>
   <canvas id="stage-stars" aria-hidden="true"></canvas>
@@ -463,7 +465,7 @@
                 <!-- Sub 1: Starlight Keepsakes -->
                 <div class="station-pane" id="spane-merch">
                   <div class="station-hero-img">
-                    <img src="./assets/v5_merch_board.jpg" alt="星迹银河谷星空好物三件套" />
+                    <img src="./assets/v5_merch_board.jpg" loading="lazy" decoding="async" alt="星迹银河谷星空好物三件套" />
                     <span class="station-img-badge">汤河口限定 · 观星台纪念物</span>
                   </div>
                   <div class="merch-list">
@@ -503,7 +505,7 @@
                 <!-- Sub 2: Homestay Privileges -->
                 <div class="station-pane" id="spane-homestay" hidden>
                   <div class="station-hero-img">
-                    <img src="./assets/v5_homestay.jpg" alt="汤河口精品民宿露台透卡联名实景" />
+                    <img src="./assets/v5_homestay.jpg" loading="lazy" decoding="async" alt="汤河口精品民宿露台透卡联名实景" />
                     <span class="station-img-badge">汤河口合作民宿 · 住客专属礼遇</span>
                   </div>
                   <div class="glass-card hs-card" id="homestay-card">
@@ -524,7 +526,7 @@
                 <!-- Sub 3: Family Stargazing -->
                 <div class="station-pane" id="spane-study" hidden>
                   <div class="station-hero-img">
-                    <img src="./assets/v5_study.jpg" alt="亲子家庭山顶星空观星实景" />
+                    <img src="./assets/v5_study.jpg" loading="lazy" decoding="async" alt="亲子家庭山顶星空观星实景" />
                     <span class="station-img-badge">晴夜观真星 · 阴雨全景漫游</span>
                   </div>
                   <div class="glass-card">
@@ -548,7 +550,7 @@
                 <!-- Sub 4: Starlight Micro-Stories -->
                 <div class="station-pane" id="spane-drama" hidden>
                   <div class="station-hero-img">
-                    <img src="./assets/v5_drama.jpg" alt="星迹银河谷山谷星空有声故事" />
+                    <img src="./assets/v5_drama.jpg" loading="lazy" decoding="async" alt="星迹银河谷山谷星空有声故事" />
                     <span class="station-img-badge">《星迹》山谷星空有声小剧场</span>
                   </div>
                   <div class="drama-list" id="drama-list"></div>
@@ -626,9 +628,9 @@
     </main>
   </div>
 
-  <script src="./sky.js?v=20261211g"></script>
-  <script src="./vr.js?v=20261211g"></script>
-  <script src="./agent.js?v=20261211g"></script>
-  <script src="./app.js?v=20261211g"></script>
+  <script defer src="./sky.js?v=20261211h"></script>
+  <script defer src="./vr.js?v=20261211h"></script>
+  <script defer src="./agent.js?v=20261211h"></script>
+  <script defer src="./app.js?v=20261211h"></script>
 </body>
 </html>

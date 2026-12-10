@@ -7,6 +7,7 @@
   const DEFAULT_TTS_PROXY_URL = 'https://vodex.studio/api/star-trace/tts';
   const DEFAULT_ASR_PROXY_URL = 'https://vodex.studio/api/star-trace/asr';
   const DEFAULT_PROXY_HEALTH_URL = 'https://vodex.studio/api/star-trace/health';
+  const DEFAULT_CDN_BASE = 'https://vodex.studio/star-trace-assets';
   const DEFAULT_MINIMAX_URL = DEFAULT_PROXY_URL;
   const DEFAULT_MINIMAX_MODEL = 'MiniMax-M2.7-highspeed';
 
@@ -2247,7 +2248,7 @@
     flushActiveOnEnd();
   }
 
-  function playViaAudioElement(src, token, fireStart, fireEnd, isBlob) {
+  function playViaAudioElement(src, token, fireStart, fireEnd, isBlob, timeoutMs = 0) {
     return new Promise((resolve) => {
       const el = getSharedAudio();
       if (!el || typeof el.play !== 'function') {
@@ -2255,11 +2256,32 @@
         return;
       }
       let settled = false;
+      let startTimer = null;
+      const clearStartTimer = () => {
+        if (startTimer !== null) {
+          clearTimeout(startTimer);
+          startTimer = null;
+        }
+      };
       const settle = (ok) => {
         if (settled) return;
         settled = true;
+        clearStartTimer();
         resolve(ok);
       };
+
+      if (timeoutMs > 0) {
+        startTimer = setTimeout(() => {
+          startTimer = null;
+          if (settled || token !== activeVoiceToken) return;
+          el.onplaying = null;
+          el.onended = null;
+          el.onerror = null;
+          try { el.pause(); } catch (_) {}
+          if (isBlob) revokeActiveBlob();
+          settle(false);
+        }, timeoutMs);
+      }
 
       el.onplaying = () => {
         if (token !== activeVoiceToken) return;
@@ -2405,11 +2427,19 @@
     };
     activeOnEnd = fireEnd;
 
-    // Tier 1: Pre-recorded studio MP3 (used strictly for welcome, 3 story episodes, or offline fallback!)
+    // Tier 1: Pre-recorded studio MP3 (prefer 25ms domestic CDN when online, 0ms local fallback when offline/error!)
     if (cleanClip) {
-      const played = await playViaAudioElement(VOICE_CLIPS[cleanClip], token, fireStart, fireEnd, false);
+      const localUrl = VOICE_CLIPS[cleanClip];
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+      const cdnUrl = (DEFAULT_CDN_BASE && isOnline) ? `${DEFAULT_CDN_BASE}/voice/${cleanClip}.mp3` : '';
+      if (cdnUrl) {
+        const playedCdn = await playViaAudioElement(cdnUrl, token, fireStart, fireEnd, false, 2000);
+        if (token !== activeVoiceToken) return { ok: false, tier: 'cancelled' };
+        if (playedCdn) return { ok: true, tier: 'studio_mp3', clipId: cleanClip, source: 'cdn' };
+      }
+      const playedLocal = await playViaAudioElement(localUrl, token, fireStart, fireEnd, false);
       if (token !== activeVoiceToken) return { ok: false, tier: 'cancelled' };
-      if (played) return { ok: true, tier: 'studio_mp3', clipId: cleanClip };
+      if (playedLocal) return { ok: true, tier: 'studio_mp3', clipId: cleanClip, source: 'local' };
     }
 
     // Tier 2: Cloud TTS Proxy for exact word-for-word speech of dynamic cloud replies
@@ -2978,7 +3008,7 @@
     if (typeof window !== 'undefined' && typeof location !== 'undefined' && /^https?:$/i.test(location.protocol) && typeof fetch === 'function') {
       const initEp = resolveRuntimeEndpoints();
       if (initEp.usesDefaultProxy) {
-        setTimeout(() => { probeProxyHealth(false).catch(() => {}); }, 120);
+        setTimeout(() => { probeProxyHealth(false).catch(() => {}); }, 950);
       }
     }
   } catch (_) {}
@@ -2994,6 +3024,7 @@
     DEFAULT_TTS_PROXY_URL,
     DEFAULT_ASR_PROXY_URL,
     DEFAULT_PROXY_HEALTH_URL,
+    DEFAULT_CDN_BASE,
     DEFAULT_MINIMAX_URL,
     DEFAULT_MINIMAX_MODEL,
     LIVE_TIMEOUT_MS,

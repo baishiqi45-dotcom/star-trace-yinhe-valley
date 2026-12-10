@@ -123,6 +123,7 @@
       this.imageUrls = { day: '', blue: '', night: '' };
       this.textures = {};
       this.ready = { day: false, blue: false, night: false };
+      this.quality = { day: 'none', blue: 'none', night: 'none' };
 
       this.yaw = -45;
       this.pitch = -1;
@@ -288,25 +289,47 @@
       }
     }
 
-    loadTexture(key, url, onLoaded) {
-      this.imageUrls[key] = url;
-      if (this._cssLayers[key]) {
-        this._cssLayers[key].style.backgroundImage = `url("${url}")`;
+    loadTexture(key, urls, onLoaded, opts = {}) {
+      const candidates = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+      const targetQuality = opts.quality || 'hd';
+      if (!candidates.length) {
+        if (onLoaded) onLoaded(key, null, this.quality[key]);
+        return;
       }
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        this.images[key] = img;
-        this.ready[key] = true;
-        if (this.gl && !this._contextLost) {
-          this._uploadTexture(key, img);
+      const tryIndex = (idx) => {
+        if (idx >= candidates.length) {
+          if (onLoaded) onLoaded(key, null, this.quality[key]);
+          return;
         }
-        if (onLoaded) onLoaded(key, img);
+        const url = candidates[idx];
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.decoding = 'async';
+        try { img.fetchPriority = targetQuality === 'lite' ? 'high' : 'low'; } catch (_) {}
+        img.onload = () => {
+          // Never let a slower lite preview overwrite an already-loaded HD texture
+          if (targetQuality === 'lite' && this.quality[key] === 'hd') {
+            if (onLoaded) onLoaded(key, this.images[key], 'hd');
+            return;
+          }
+          this.images[key] = img;
+          this.imageUrls[key] = url;
+          this.ready[key] = true;
+          this.quality[key] = targetQuality;
+          if (this._cssLayers[key]) {
+            this._cssLayers[key].style.backgroundImage = `url("${url}")`;
+          }
+          if (this.gl && !this._contextLost) {
+            this._uploadTexture(key, img);
+          }
+          if (onLoaded) onLoaded(key, img, targetQuality);
+        };
+        img.onerror = () => {
+          tryIndex(idx + 1);
+        };
+        img.src = url;
       };
-      img.onerror = () => {
-        if (onLoaded) onLoaded(key, null);
-      };
-      img.src = url;
+      tryIndex(0);
     }
 
     resize() {
@@ -470,13 +493,18 @@
       out.width = Math.max(390, this.canvas.width || Math.round(this.viewW * 1.5));
       out.height = Math.max(640, this.canvas.height || Math.round(this.viewH * 1.5));
       const ctx = out.getContext('2d');
-      if (this.gl && !this._contextLost && !this.gl.isContextLost()) {
-        ctx.drawImage(this.canvas, 0, 0, out.width, out.height);
-      } else {
-        this._renderFallback2D(ctx, out.width, out.height);
-      }
-      if (overlayCanvas && overlayCanvas.width && overlayCanvas.height) {
-        ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
+      try {
+        if (this.gl && !this._contextLost && !this.gl.isContextLost()) {
+          ctx.drawImage(this.canvas, 0, 0, out.width, out.height);
+        } else {
+          this._renderFallback2D(ctx, out.width, out.height);
+        }
+        if (overlayCanvas && overlayCanvas.width && overlayCanvas.height) {
+          ctx.drawImage(overlayCanvas, 0, 0, out.width, out.height);
+        }
+      } catch (_) {
+        ctx.fillStyle = '#0b1224';
+        ctx.fillRect(0, 0, out.width, out.height);
       }
       return out;
     }

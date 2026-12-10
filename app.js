@@ -163,18 +163,49 @@
   let agentTurnSeq = 0;
   let brandTapTimes = [];
 
+  const ASSETS_CDN_BASE = 'https://vodex.studio/star-trace-assets';
   let vr = null;
   let vrHitTargets = [];
   const loadedImages = {};
+  let filmPhotosPreloaded = false;
+  const vrTexStarted = { blueLite: false, blue: false, night: false, day: false };
+  let dayLazyTimer = null;
+
+  function assetUrls(file) {
+    const local = `./assets/${file}`;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return [local];
+    return [`${ASSETS_CDN_BASE}/${file}`, local];
+  }
+
+  function ensureVRTexture(key) {
+    if (!vr) return;
+    if (key === 'night' && !vrTexStarted.night) {
+      vrTexStarted.night = true;
+      vr.loadTexture('night', './assets/pano_night.jpg', () => {
+        if (!vrTexStarted.day && !dayLazyTimer) {
+          dayLazyTimer = setTimeout(() => ensureVRTexture('day'), 1200);
+        }
+      });
+    } else if (key === 'day' && !vrTexStarted.day) {
+      vrTexStarted.day = true;
+      clearTimeout(dayLazyTimer);
+      dayLazyTimer = null;
+      vr.loadTexture('day', './assets/pano_day.jpg');
+    }
+  }
 
   function preloadFilmPhotos() {
+    if (filmPhotosPreloaded) return;
+    filmPhotosPreloaded = true;
     PHOTO_KEYS.forEach((k) => {
       const img = new Image();
-      img.src = `./assets/${k}.jpg`;
+      img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
       img.onload = () => {
         loadedImages[k] = img;
         if (state.sheet === 'film') renderFilmCard();
       };
+      img.src = `./assets/${k}.jpg`;
     });
   }
 
@@ -2093,7 +2124,22 @@
       requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('pop')));
     }
     renderFilmCard();
-    const dataUrl = document.getElementById('film-canvas').toDataURL('image/png');
+    const filmCanvas = document.getElementById('film-canvas');
+    let dataUrl = '';
+    try {
+      dataUrl = filmCanvas.toDataURL('image/png');
+    } catch (_) {
+      // Safe fallback if any external image ever taints canvas on a legacy WebView
+      state.filmVrSnapshot = null;
+      state.filmCustomImg = null;
+      renderFilmCard();
+      try {
+        dataUrl = filmCanvas.toDataURL('image/png');
+      } catch (_e2) {
+        toast('请切换内置星空底片后再冲印');
+        return;
+      }
+    }
     state.lastExportUrl = dataUrl;
     document.getElementById('export-result-img').src = dataUrl;
     document.getElementById('export-ms-tag').textContent = state.homestayUnlocked
@@ -2104,6 +2150,7 @@
   }
 
   function runCinematicTour(starId) {
+    ensureVRTexture('night');
     cancelCinematicTour();
     setAgentMood('casting', 13500);
     setNightVision(false);
@@ -2207,6 +2254,7 @@
     } else if (action === 'focus_landmark') {
       focusLandmarkById(landmarkId || starId);
     } else if (action === 'blackout_star' || action === 'aim_star' || action === 'weather_plan') {
+      ensureVRTexture('night');
       if (action === 'blackout_star' || action === 'weather_plan') {
         state.blackout = true;
         if (state.minutes < 1160) {
@@ -2233,6 +2281,7 @@
       closeAgentDock();
       openSheet('dome');
     } else if (action === 'show_daylight') {
+      ensureVRTexture('day');
       state.minutes = 960; state.blackout = false;
       document.getElementById('time-slider').value = 960;
       setNightVision(false); syncLightLabels();
@@ -2488,6 +2537,7 @@
   }
 
   function syncDramaPanorama(dramaId) {
+    ensureVRTexture('night');
     state.minutes = 1200;
     state.blackout = true;
     const slider = document.getElementById('time-slider');
@@ -2594,6 +2644,7 @@
     }
     if (target === 'dome') renderDomeView();
     if (target === 'film') {
+      preloadFilmPhotos();
       if (vr && state.filmPhotoKey === 'vr_live') {
         state.filmVrSnapshot = vr.captureSnapshot(document.getElementById('vr-overlay-canvas'));
       }
@@ -2619,6 +2670,7 @@
   function applyPreset(preset) {
     document.querySelectorAll('.stage-btn[data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === preset));
     if (preset === 'day') {
+      ensureVRTexture('day');
       state.minutes = 960; state.blackout = false;
       document.getElementById('time-slider').value = 960;
       setNightVision(false); syncLightLabels(); openSheet('vr'); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
@@ -2627,6 +2679,7 @@
       document.getElementById('time-slider').value = 1115;
       setNightVision(false); syncLightLabels(); openSheet('vr'); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV);
     } else if (preset === 'blackout') {
+      ensureVRTexture('night');
       state.minutes = 1200; state.blackout = true;
       document.getElementById('time-slider').value = 1200;
       setNightVision(false); syncLightLabels(); openSheet('vr'); flyTo(BLACKOUT_YAW, BLACKOUT_PITCH, BLACKOUT_FOV);
@@ -2671,12 +2724,37 @@
       const ld = document.getElementById('vr-loader');
       if (ld) ld.classList.add('hidden');
     };
-    vr.loadTexture('blue', './assets/pano_blue.jpg', () => { blueLoaded = true; hideLoader(); });
-    vr.loadTexture('night', './assets/pano_night.jpg');
-    vr.loadTexture('day', './assets/pano_day.jpg');
-    setTimeout(() => { if (!blueLoaded) hideLoader(); }, 1800);
+    const startBlueHD = () => {
+      if (vrTexStarted.blue) return;
+      vrTexStarted.blue = true;
+      // Large 300KB+ HD panoramas stream from high-bandwidth same-origin ./assets/ without crowding vodex.studio API/TTS/ASR pipe!
+      vr.loadTexture('blue', './assets/pano_blue.jpg', () => {
+        blueLoaded = true;
+        if (vr) vr.render(performance.now() / 1000);
+        hideLoader();
+        ensureVRTexture('night');
+      }, { quality: 'hd' });
+    };
+    // Stage 1: Instant 37.8KB progressive first-frame preview from domestic 101ms-TTFB vodex.studio (with ./assets/ fallback)
+    vrTexStarted.blueLite = true;
+    vr.loadTexture('blue', assetUrls('pano_blue_lite.jpg'), (_k, img) => {
+      if (img) {
+        blueLoaded = true;
+        if (vr) vr.render(performance.now() / 1000);
+        hideLoader();
+      }
+      startBlueHD();
+    }, { quality: 'lite' });
+    setTimeout(() => { if (!vrTexStarted.blue) startBlueHD(); }, 1800);
+    setTimeout(() => { if (!blueLoaded) hideLoader(); }, 2200);
 
-    preloadFilmPhotos();
+    // Defer proxy health probe & secondary darkroom photos to keep first 1s bandwidth 100% for 360° first frame!
+    setTimeout(() => {
+      if (Agent && typeof Agent.probeProxyHealth === 'function') {
+        Agent.probeProxyHealth().catch(() => {});
+      }
+    }, 900);
+    setTimeout(() => preloadFilmPhotos(), 6000);
     renderGauge();
     drawStageStars();
     const handleViewportResize = () => {
@@ -2753,6 +2831,8 @@
       dismissHint();
       cancelCinematicTour();
       state.minutes = Number(e.target.value);
+      if (state.minutes > 1130) ensureVRTexture('night');
+      if (state.minutes < 1070) ensureVRTexture('day');
       if (state.blackout && state.minutes < 1140) state.blackout = false;
       syncLightLabels();
       syncStagePresets();
@@ -2763,6 +2843,8 @@
         dismissHint();
         cancelCinematicTour();
         state.minutes = Number(btn.dataset.min);
+        if (state.minutes >= 1160) ensureVRTexture('night');
+        if (state.minutes <= 1040) ensureVRTexture('day');
         document.getElementById('time-slider').value = state.minutes;
         state.blackout = false;
         syncLightLabels();
@@ -2808,6 +2890,7 @@
     });
 
     document.getElementById('btn-blackout').addEventListener('click', () => {
+      ensureVRTexture('night');
       dismissHint();
       cancelCinematicTour();
       state.blackout = !state.blackout;
@@ -3046,6 +3129,7 @@
       renderDomeView();
     });
     document.getElementById('btn-aim-star-vr').addEventListener('click', () => {
+      ensureVRTexture('night');
       const sel = SE.position(SE.stars.find((s) => s.id === state.selectedStarId) || SE.stars[3], getActiveDate());
       if (state.minutes < 1140) { state.minutes = 1200; document.getElementById('time-slider').value = 1200; }
       state.blackout = true; syncLightLabels();
@@ -3140,7 +3224,12 @@
       state.minutes = SE.clamp(hh * 60 + mm, 960, 1380);
       document.getElementById('time-slider').value = state.minutes;
     }
-    if (initBO) state.blackout = true;
+    if (initBO) {
+      state.blackout = true;
+      ensureVRTexture('night');
+    }
+    if (state.minutes < 1060) ensureVRTexture('day');
+    if (state.minutes > 1140) ensureVRTexture('night');
     if (initYaw != null && !Number.isNaN(Number(initYaw))) {
       state.yaw = Number(initYaw); state.autoOrbit = false;
     } else if (!initTab && !initBO && !initTime) {
@@ -3192,8 +3281,8 @@
       const triggerSafeUpgradeReload = () => {
         if (!hadController || swReloadScheduled) return;
         try {
-          if (sessionStorage.getItem('st_sw_reloaded_v8') === '1') return;
-          sessionStorage.setItem('st_sw_reloaded_v8', '1');
+          if (sessionStorage.getItem('st_sw_reloaded_v9') === '1') return;
+          sessionStorage.setItem('st_sw_reloaded_v9', '1');
         } catch (_) {
           return;
         }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-8';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-9';
 const NETWORK_TIMEOUT_MS = 2500;
 let upgradeNavigated = false;
 
@@ -13,6 +13,7 @@ const APP_SHELL_ASSETS = [
 ];
 
 const STATIC_MEDIA_ASSETS = [
+  './assets/pano_blue_lite.jpg',
   './assets/pano_blue.jpg',
   './assets/pano_night.jpg',
   './assets/pano_day.jpg',
@@ -174,31 +175,37 @@ async function cacheFirst(request, url) {
 async function warmSecondaryAssets() {
   try {
     const cache = await caches.open(CACHE_NAME);
-    const secondary = [...STATIC_MEDIA_ASSETS, ...VOICE_ASSETS];
-    await Promise.allSettled(
-      secondary.map(async (url) => {
+    const queue = [...STATIC_MEDIA_ASSETS, ...VOICE_ASSETS];
+    const concurrency = 2;
+    let cursor = 0;
+    async function worker() {
+      while (cursor < queue.length) {
+        const url = queue[cursor++];
         try {
           const hit = await cache.match(url, { ignoreSearch: true });
-          if (hit) return;
-          await cache.add(new Request(url, { cache: 'no-cache' }));
+          if (hit) continue;
+          await cache.add(new Request(url));
         } catch (_) {}
-      })
-    );
+      }
+    }
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   } catch (_) {}
 }
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) =>
-        Promise.all(
-          APP_SHELL_ASSETS.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' }))
-          )
-        )
+  e.waitUntil((async () => {
+    const existingKeys = await caches.keys();
+    const isUpgrade = existingKeys.some((k) => k !== CACHE_NAME);
+    const cache = await caches.open(CACHE_NAME);
+    // Brand-new visitors reuse fresh HTTP cache (0 duplicate bytes); upgrades force-reload to purge stale assets
+    const reqOpts = isUpgrade ? { cache: 'reload' } : undefined;
+    await Promise.all(
+      APP_SHELL_ASSETS.map((url) =>
+        cache.add(reqOpts ? new Request(url, reqOpts) : new Request(url))
       )
-      .then(() => self.skipWaiting())
-  );
+    );
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -235,8 +242,8 @@ self.addEventListener('activate', (e) => {
       }, 0);
     }
 
-    // Background-warm heavy images & studio MP3s without blocking instant takeover
-    setTimeout(() => { warmSecondaryAssets(); }, 500);
+    // Defer low-concurrency background pre-warming past the critical 5s first-paint window
+    setTimeout(() => { warmSecondaryAssets(); }, 5500);
   })());
 });
 
