@@ -61,7 +61,7 @@
 
   const PHOTO_KEYS = ['night_v3_02', 'blue_v3_01', 'trail_v3_04', 'trails_122813'];
   const CTX_STORAGE_KEY = 'st_xiaoxing_ctx_v1';
-  const MAX_HISTORY_ITEMS = 24; // Full 12-turn multi-turn memory window
+  const MAX_HISTORY_ITEMS = 60; // Full 30-turn multi-turn memory window (synced with agent.js dual-layer memory)
 
   const state = {
     sheet: 'vr',           // 'vr' | 'dome' | 'film' | 'window'
@@ -116,9 +116,35 @@
     triggeredMs: 0,
     lockedMs: 0
   };
+  const landmarkLock = {
+    id: '',
+    triggeredMs: 0,
+    lockedMs: 0
+  };
+  const orbitTour = {
+    active: false,
+    startMs: 0,
+    durationMs: 8500,
+    speedDegPerSec: 28,
+    targetPitch: 2,
+    targetFov: 102
+  };
+  const LANDMARK_ALIAS = {
+    mascot: 'star_trace',
+    star_trace: 'star_trace',
+    sculpture: 'star_trace',
+    curtain: 'canopy',
+    canopy: 'canopy',
+    crystal: 'canopy',
+    stairs: 'stairwell',
+    stairwell: 'stairwell',
+    polaris_sight: 'polaris_ring',
+    polaris_ring: 'polaris_ring'
+  };
   let tourTimers = [];
   let moodRelaxTimer = null;
   let pendingSheetTimer = null;
+  let voiceLoadingTimer = null;
   let agentTurnSeq = 0;
   let brandTapTimes = [];
 
@@ -434,58 +460,90 @@
       });
     }
 
-    // 4. Subtle Architectural Spatial Hotspots + Auto-Revealing Micro Tag (HUD Safe-Zone Aware!)
-    const pinAlpha = (state.blackout && state.agentOpen) ? 0 : (state.blackout ? 0.24 : 0.90);
+    // 4. Subtle Architectural Spatial Hotspots + Focused Landmark Champagne-Gold Reticle (HUD Safe-Zone Aware!)
+    const hasLockedLandmark = Boolean(landmarkLock.id && (nowSec * 1000 - landmarkLock.triggeredMs) < 12000);
+    const pinAlpha = (state.blackout && state.agentOpen && !hasLockedLandmark) ? 0 : (state.blackout ? 0.24 : 0.90);
     const pinMaxY = state.agentOpen
-      ? overlayH * 0.47
+      ? overlayH * 0.54
       : (!state.interacted ? overlayH - 226 : overlayH - 158);
     let nearestLandmark = null;
     let nearestDist = Infinity;
     const projectedLandmarks = [];
+    const nowMsLm = nowSec * 1000;
 
-    if (pinAlpha > 0.01) LANDMARKS.forEach((lm, idx) => {
+    if (pinAlpha > 0.01 || hasLockedLandmark) LANDMARKS.forEach((lm, idx) => {
+      const isFocusedLm = hasLockedLandmark && landmarkLock.id === lm.id;
       const p = vr.project(lm.yaw, lm.pitch, basis);
-      if (!p || !p.inView || p.y < 110 || p.y > pinMaxY) return;
+      if (!p || !p.inView || p.y < 105 || p.y > pinMaxY) return;
+      if (!isFocusedLm && pinAlpha <= 0.01) return;
       // Keep bottom-right floating 问小星 orb zone completely unobstructed
       if (!state.agentOpen && p.x > overlayW - 76 && p.y > overlayH - 290) return;
       vrHitTargets.push({ type: 'landmark', data: lm, x: p.x, y: p.y, r: 30 });
       const centerDist = Math.hypot(p.ndcX, p.ndcY);
-      projectedLandmarks.push({ lm, p, idx, centerDist });
+      projectedLandmarks.push({ lm, p, idx, centerDist, isFocusedLm });
       if (centerDist < nearestDist) { nearestDist = centerDist; nearestLandmark = lm.id; }
     });
 
-    projectedLandmarks.forEach(({ lm, p, idx, centerDist }) => {
-      const ringPulse = 10 + 4.5 * (0.5 + 0.5 * Math.sin(nowSec * 2.2 + idx * 1.4));
+    projectedLandmarks.forEach(({ lm, p, idx, centerDist, isFocusedLm }) => {
+      const effectiveAlpha = isFocusedLm ? 0.96 : pinAlpha;
+      const ringPulse = (isFocusedLm ? 13 : 10) + 4.5 * (0.5 + 0.5 * Math.sin(nowSec * 2.2 + idx * 1.4));
       ctx.save();
-      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.48 * pinAlpha})` : `rgba(248,223,165,${0.54 * pinAlpha})`;
+
+      // Restrained champagne-gold architectural lock-on halo when Xiaoxing focuses a landmark!
+      if (isFocusedLm) {
+        if (!landmarkLock.lockedMs && centerDist < 0.45 && (nowMsLm - landmarkLock.triggeredMs) > 160) {
+          landmarkLock.lockedMs = nowMsLm;
+        }
+        const elapsed = landmarkLock.lockedMs ? (nowMsLm - landmarkLock.lockedMs) / 1000 : 0.2;
+        const fade = elapsed < 0.25 ? elapsed / 0.25 : Math.max(0.28, 1 - (elapsed - 0.8) / 8.5);
+        const haloR = 20 + Math.min(1, elapsed / 1.1) * 16;
+        ctx.strokeStyle = isNV
+          ? `rgba(245,166,126,${(0.75 * fade).toFixed(3)})`
+          : `rgba(248,223,165,${(0.82 * fade).toFixed(3)})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2); ctx.stroke();
+
+        // Subtle 4-direction architectural framing ticks
+        const tk = haloR + 6;
+        const tLen = 6;
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.moveTo(p.x - tk, p.y); ctx.lineTo(p.x - tk + tLen, p.y);
+        ctx.moveTo(p.x + tk, p.y); ctx.lineTo(p.x + tk - tLen, p.y);
+        ctx.moveTo(p.x, p.y - tk); ctx.lineTo(p.x, p.y - tk + tLen);
+        ctx.moveTo(p.x, p.y + tk); ctx.lineTo(p.x, p.y + tk - tLen);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.48 * effectiveAlpha})` : `rgba(248,223,165,${0.54 * effectiveAlpha})`;
       ctx.lineWidth = 1.1;
       ctx.beginPath(); ctx.arc(p.x, p.y, ringPulse, 0, Math.PI * 2); ctx.stroke();
 
-      ctx.fillStyle = isNV ? `rgba(22,6,8,${0.7 * pinAlpha})` : `rgba(9,14,27,${0.68 * pinAlpha})`;
+      ctx.fillStyle = isNV ? `rgba(22,6,8,${0.7 * effectiveAlpha})` : `rgba(9,14,27,${0.68 * effectiveAlpha})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2); ctx.fill();
 
-      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.92 * pinAlpha})` : `rgba(248,223,165,${0.96 * pinAlpha})`;
+      ctx.strokeStyle = isNV ? `rgba(245,166,126,${0.92 * effectiveAlpha})` : `rgba(248,223,165,${0.96 * effectiveAlpha})`;
       ctx.lineWidth = 1.25;
       ctx.stroke();
 
-      ctx.fillStyle = isNV ? `rgba(255,210,188,${pinAlpha})` : `rgba(255,245,216,${pinAlpha})`;
+      ctx.fillStyle = isNV ? `rgba(255,210,188,${effectiveAlpha})` : `rgba(255,245,216,${effectiveAlpha})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2); ctx.fill();
 
-      if (!state.blackout && lm.id === nearestLandmark && centerDist < 0.72) {
-        const tagAlpha = SE.clamp(1 - (centerDist - 0.35) / 0.37, 0.25, 0.94);
+      if (isFocusedLm || (!state.blackout && lm.id === nearestLandmark && centerDist < 0.72)) {
+        const tagAlpha = isFocusedLm ? 0.96 : SE.clamp(1 - (centerDist - 0.35) / 0.37, 0.25, 0.94);
         const label = `${lm.title} ›`;
         ctx.font = '500 10.5px "PingFang SC", sans-serif';
         const tw = ctx.measureText(label).width;
         const padX = 9, boxH = 22, boxW = tw + padX * 2;
-        let bx = p.x + 15;
-        if (bx + boxW > overlayW - 12) bx = p.x - boxW - 15;
+        let bx = p.x + (isFocusedLm ? 22 : 15);
+        if (bx + boxW > overlayW - 12) bx = p.x - boxW - (isFocusedLm ? 22 : 15);
         const by = p.y - boxH / 2;
 
         ctx.globalAlpha = tagAlpha;
-        ctx.fillStyle = isNV ? 'rgba(22, 6, 8, 0.76)' : 'rgba(9, 14, 27, 0.72)';
+        ctx.fillStyle = isNV ? 'rgba(22, 6, 8, 0.78)' : 'rgba(9, 14, 27, 0.76)';
         roundRect(ctx, bx, by, boxW, boxH, 11);
         ctx.fill();
-        ctx.strokeStyle = isNV ? 'rgba(245, 166, 126, 0.45)' : 'rgba(232, 190, 116, 0.45)';
+        ctx.strokeStyle = isNV ? 'rgba(245, 166, 126, 0.55)' : 'rgba(232, 190, 116, 0.58)';
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -605,6 +663,7 @@
   async function toggleGyroscope(forceOn) {
     const wantOn = typeof forceOn === 'boolean' ? forceOn : !state.gyroOn;
     state.autoOrbit = false;
+    orbitTour.active = false;
     animTarget = null;
     gyro.autoPending = false;
 
@@ -698,7 +757,7 @@
         state.gyroTouchOffsetPitch = SE.clamp(state.gyroTouchOffsetPitch + dPitch, -45, 45);
       } else {
         state.yaw += dYaw;
-        state.pitch = SE.clamp(state.pitch + dPitch, -36, 78);
+        state.pitch = SE.clamp(state.pitch + dPitch, -52, 78);
       }
       state.velYaw = dYaw;
       state.velPitch = dPitch;
@@ -738,6 +797,7 @@
     cvs.addEventListener('wheel', (e) => {
       if (state.sheet !== 'vr') return;
       e.preventDefault();
+      cancelCinematicTour();
       state.fov = SE.clamp(state.fov + e.deltaY * 0.04, 58, 116);
     }, { passive: false });
 
@@ -806,6 +866,7 @@
   let animTarget = null;
   function flyTo(yaw, pitch, fov, opts = {}) {
     state.autoOrbit = false;
+    orbitTour.active = false;
     animTarget = {
       yaw,
       pitch,
@@ -814,12 +875,19 @@
       cinematic: Boolean(opts.cinematic),
       resumeOrbit: Boolean(opts.resumeOrbit),
       entrance: Boolean(opts.entrance),
-      lockStarId: opts.lockStarId || ''
+      lockStarId: opts.lockStarId || '',
+      lockLandmarkId: opts.lockLandmarkId || ''
     };
     if (opts.lockStarId) {
       starLock.starId = opts.lockStarId;
       starLock.triggeredMs = performance.now();
       starLock.lockedMs = 0;
+      landmarkLock.id = '';
+    } else if (opts.lockLandmarkId) {
+      landmarkLock.id = opts.lockLandmarkId;
+      landmarkLock.triggeredMs = performance.now();
+      landmarkLock.lockedMs = 0;
+      starLock.starId = '';
     }
   }
 
@@ -882,12 +950,43 @@
         if (Math.abs(dy) < 0.16 && Math.abs(dp) < 0.16 && Math.abs(df) < 0.16) {
           const resume = Boolean(animTarget.resumeOrbit);
           const lockId = animTarget.lockStarId;
+          const lockLm = animTarget.lockLandmarkId;
           animTarget = null;
           if (lockId && starLock.starId === lockId && !starLock.lockedMs) {
             starLock.lockedMs = nowMs;
           }
+          if (lockLm && landmarkLock.id === lockLm && !landmarkLock.lockedMs) {
+            landmarkLock.lockedMs = nowMs;
+          }
           if (state.gyroOn) recalibrateGyroTo(state.yaw, state.pitch);
           else if (resume && !state.interacted) state.autoOrbit = true;
+        }
+      } else if (orbitTour.active && state.sheet === 'vr') {
+        // Silky 60fps 360° cinematic panoramic tour (user touch or gyro immediately takes over!)
+        const elapsed = nowMs - orbitTour.startMs;
+        if (state.gyroOn && gyro.calibrated) {
+          const userMoved = Math.hypot(SE.angleDelta(gyro.lastValidAz, gyro.refAz), gyro.curPitch - gyro.refPitch);
+          if (userMoved > 3.0) {
+            orbitTour.active = false;
+            hideDirectorPill();
+            recalibrateGyroTo(state.yaw, state.pitch);
+          }
+        }
+        if (orbitTour.active) {
+          if (elapsed >= orbitTour.durationMs) {
+            orbitTour.active = false;
+            hideDirectorPill();
+            if (state.gyroOn) recalibrateGyroTo(state.yaw, state.pitch);
+          } else {
+            const prog = elapsed / orbitTour.durationMs;
+            // Smooth ease-in first 12%, cruise silky, ease-out last 15%
+            const ramp = prog < 0.12 ? prog / 0.12 : prog > 0.85 ? (1 - prog) / 0.15 : 1;
+            const eased = Math.sin(SE.clamp(ramp, 0, 1) * Math.PI * 0.5);
+            state.yaw += orbitTour.speedDegPerSec * eased * dtSec;
+            const pf = 1 - Math.exp(-dtSec * 2.8);
+            state.pitch += (orbitTour.targetPitch - state.pitch) * pf;
+            state.fov += (orbitTour.targetFov - state.fov) * pf;
+          }
         }
       } else if (state.gyroOn && gyro.calibrated) {
         // Silky inertia on touch offset even while Gyroscope is live
@@ -899,7 +998,7 @@
         }
         const deltaAz = SE.angleDelta(gyro.lastValidAz, gyro.refAz);
         const targetYaw = gyro.baseYaw + deltaAz + state.gyroTouchOffsetYaw;
-        const targetPitch = SE.clamp(gyro.basePitch + (gyro.curPitch - gyro.refPitch) * 1.15 + state.gyroTouchOffsetPitch, -36, 78);
+        const targetPitch = SE.clamp(gyro.basePitch + (gyro.curPitch - gyro.refPitch) * 1.15 + state.gyroTouchOffsetPitch, -52, 78);
         const gf = 1 - Math.exp(-dtSec * 24);
         state.yaw += SE.angleDelta(targetYaw, state.yaw) * gf;
         state.pitch += (targetPitch - state.pitch) * gf;
@@ -909,12 +1008,12 @@
         state.velYaw = SE.clamp(state.velYaw, -6.5, 6.5);
         state.velPitch = SE.clamp(state.velPitch, -4.5, 4.5);
         state.yaw += state.velYaw;
-        state.pitch = SE.clamp(state.pitch + state.velPitch, -36, 78);
+        state.pitch = SE.clamp(state.pitch + state.velPitch, -52, 78);
         state.velYaw *= 0.94;
         state.velPitch *= 0.91;
       }
 
-      state.pitch = SE.clamp(state.pitch, -36, 78);
+      state.pitch = SE.clamp(state.pitch, -52, 78);
       state.fov = SE.clamp(state.fov, 58, 116);
 
       if (vr) {
@@ -1423,7 +1522,7 @@
     const pill = document.getElementById('director-pill');
     const txt = document.getElementById('director-pill-text');
     if (!pill || !txt) return;
-    txt.textContent = text;
+    txt.textContent = String(text || '').replace(/^[✦⚡◎◆]\s*/, '');
     pill.hidden = false;
   }
 
@@ -1442,6 +1541,7 @@
   function cancelCinematicTour() {
     tourTimers.forEach((id) => clearTimeout(id));
     tourTimers = [];
+    orbitTour.active = false;
     cancelPendingSheetAction();
     hideDirectorPill();
   }
@@ -1466,9 +1566,22 @@
     }
   }
 
+  function setVoiceLoadingUI(loading) {
+    const dock = document.getElementById('agent-dock');
+    if (dock) dock.classList.toggle('is-voice-loading', Boolean(loading));
+    clearTimeout(voiceLoadingTimer);
+    if (loading) {
+      voiceLoadingTimer = setTimeout(() => {
+        const d = document.getElementById('agent-dock');
+        if (d) d.classList.remove('is-voice-loading');
+      }, 6000);
+    }
+  }
+
   function setSpeakingUI(speaking, activeBtn) {
     const dock = document.getElementById('agent-dock');
     const orb = document.getElementById('btn-open-agent');
+    if (speaking) setVoiceLoadingUI(false);
     if (dock) dock.classList.toggle('is-speaking', Boolean(speaking));
     if (orb) orb.classList.toggle('is-speaking', Boolean(speaking));
     document.querySelectorAll('[data-read-drama]').forEach((b) => {
@@ -1483,6 +1596,7 @@
   }
 
   function stopAgentVoice() {
+    setVoiceLoadingUI(false);
     setSpeakingUI(false, null);
     if (!Agent) return;
     if (typeof Agent.stopVoice === 'function') {
@@ -1500,12 +1614,17 @@
       return;
     }
     if (typeof Agent.playVoice === 'function') {
+      // Soft subtle shimmer while cloud TTS fetches, switching seamlessly to 3-bar soundwave at playback start!
+      if (!clipId && state.agentOpen) setVoiceLoadingUI(true);
       Agent.playVoice({
         clipId,
         text,
         enabled: true,
         onStart: () => setSpeakingUI(true, activeBtn),
-        onEnd: () => setSpeakingUI(false, null)
+        onEnd: () => {
+          setVoiceLoadingUI(false);
+          setSpeakingUI(false, null);
+        }
       });
     } else if (typeof Agent.speak === 'function') {
       setSpeakingUI(true, activeBtn);
@@ -1594,8 +1713,11 @@
       topStars,
       allStars,
       selectedStarId: state.selectedStarId,
+      minutes: state.minutes,
+      timeLabel: minsToHHMM(state.minutes),
       blackout: state.blackout,
       nightVision: state.nightVision,
+      focusedLandmarkId: landmarkLock.id || '',
       homestayUnlocked: state.homestayUnlocked,
       homestayCode: state.homestayCode,
       turnCount: Math.floor(state.agentHistory.length / 2) + 1
@@ -1769,12 +1891,65 @@
     }, 500));
   }
 
-  function executeAgentAction(action, starId) {
+  function startPanoramicOrbit() {
+    cancelCinematicTour();
+    state.autoOrbit = false;
+    animTarget = null;
+    starLock.starId = '';
+    landmarkLock.id = '';
+    setAgentMood('casting', 8800);
+    if (state.gyroOn) recalibrateGyroTo(state.yaw, state.pitch);
+    orbitTour.active = true;
+    orbitTour.startMs = performance.now();
+    orbitTour.durationMs = 8500;
+    orbitTour.speedDegPerSec = 28;
+    orbitTour.targetPitch = state.blackout ? 14 : (state.agentOpen ? -5 : 1);
+    orbitTour.targetFov = 102;
+    showDirectorPill('✦ 360° 环游 791m 观星台 · 划屏随时接管');
+  }
+
+  function focusLandmarkById(rawId, opts = {}) {
+    cancelCinematicTour();
+    const resolvedId = LANDMARK_ALIAS[String(rawId || '').trim().toLowerCase()] || 'star_trace';
+    const lm = LANDMARKS.find((x) => x.id === resolvedId) || LANDMARKS[0];
+    setAgentMood('casting', 5000);
+
+    // Ensure architectural landmarks (sculpture / crystal curtain / stairwell) are clearly illuminated if currently in full blackout!
+    if (state.blackout && resolvedId !== 'polaris_ring') {
+      state.blackout = false;
+      state.minutes = 1115;
+      document.getElementById('time-slider').value = 1115;
+      setNightVision(false);
+      syncLightLabels();
+    }
+
+    // Frame the landmark cleanly in the visible upper 55% above the Xiaoxing dock (or center when dock closed)
+    const camPitch = state.agentOpen
+      ? SE.clamp(lm.pitch - 13, -50, 52)
+      : SE.clamp(lm.pitch + 4, -36, 60);
+    const camFov = resolvedId === 'canopy' ? 98 : 94;
+    flyTo(lm.yaw, camPitch, camFov, { cinematic: true, lockLandmarkId: lm.id });
+
+    const cueMap = {
+      star_trace: '✦ 珠光《星迹》雕塑 · 1.2m 2200K 微光',
+      canopy: '✦ 悬垂晶石星幕 · 蓝调星幕光影',
+      stairwell: '✦ 敞开楼梯井 · 右侧 100% 留空安全动线',
+      polaris_ring: '✦ 北极星准星 · 35mm 透卡稳拍位'
+    };
+    showDirectorPill(opts.customCue || cueMap[lm.id] || `✦ ${lm.title}`);
+    tourTimers.push(setTimeout(() => hideDirectorPill(), 9500));
+  }
+
+  function executeAgentAction(action, starId, landmarkId) {
     if (!action || action === 'none') return;
     cancelCinematicTour();
 
     if (action === 'cinematic_tour') {
       runCinematicTour(starId);
+    } else if (action === 'panoramic_orbit') {
+      startPanoramicOrbit();
+    } else if (action === 'focus_landmark') {
+      focusLandmarkById(landmarkId || starId);
     } else if (action === 'blackout_star' || action === 'aim_star' || action === 'weather_plan') {
       if (action === 'blackout_star' || action === 'weather_plan') {
         state.blackout = true;
@@ -1804,13 +1979,31 @@
     } else if (action === 'show_daylight') {
       state.minutes = 960; state.blackout = false;
       document.getElementById('time-slider').value = 960;
-      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
+      setNightVision(false); syncLightLabels();
+      if (landmarkId) {
+        const resolvedId = LANDMARK_ALIAS[String(landmarkId).trim().toLowerCase()] || 'star_trace';
+        const lm = LANDMARKS.find((x) => x.id === resolvedId) || LANDMARKS[0];
+        focusLandmarkById(landmarkId, { customCue: `✦ 16:00 午后日光木台 · ${lm.title}` });
+      } else {
+        flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
+      }
     } else if (action === 'show_bluehour') {
       state.minutes = 1115; state.blackout = false;
       document.getElementById('time-slider').value = 1115;
-      setNightVision(false); syncLightLabels(); flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
-    } else if (action === 'toggle_night_vision') {
+      setNightVision(false); syncLightLabels();
+      if (landmarkId) {
+        focusLandmarkById(landmarkId);
+      } else {
+        flyTo(HERO_YAW, HERO_PITCH, HERO_FOV, { cinematic: true });
+      }
+    } else if (action === 'night_vision_on') {
       setNightVision(true);
+      toast('已开启暗夜红光护眼');
+    } else if (action === 'night_vision_off') {
+      setNightVision(false);
+      toast('已关闭暗夜红光');
+    } else if (action === 'toggle_night_vision') {
+      setNightVision(!state.nightVision);
     } else if (action === 'open_film_capture' || action === 'open_film') {
       closeAgentDock();
       openSheet('film');
@@ -1843,6 +2036,7 @@
   async function askXiaoXing(rawText) {
     const text = (rawText || '').trim();
     if (!text || state.agentBusy || !Agent) return;
+    stopAgentVoice();
     unlockAgentAudio();
     cancelPendingSheetAction();
     const myTurn = ++agentTurnSeq;
@@ -1854,7 +2048,7 @@
     setAgentMood('thinking');
     dismissHint();
 
-    // Snapshot full prior 12-turn (24-item) memory BEFORE pushing current user turn (avoids duplicate trailing user msg!)
+    // Snapshot full prior 30-turn (60-item) memory BEFORE pushing current user turn (avoids duplicate trailing user msg!)
     const priorHistory = state.agentHistory.slice(-MAX_HISTORY_ITEMS);
     appendAgentMessage('user', text);
     state.agentHistory.push({ role: 'user', text, ts: Date.now() });
@@ -1885,11 +2079,15 @@
       });
 
       const resolvedStar = res.starId ? SE.stars.find((s) => s.id === res.starId) : null;
+      const landmarkId = res.landmarkId || (res.actionMeta && res.actionMeta.landmarkId) || '';
+      const landmarkName = (res.actionMeta && res.actionMeta.landmarkName) || '';
       const actionMeta = res.actionMeta && typeof res.actionMeta === 'object'
         ? {
             action: res.actionMeta.action || res.action || 'none',
             starId: res.actionMeta.starId || res.starId || '',
             starName: res.actionMeta.starName || (resolvedStar ? resolvedStar.name : ''),
+            landmarkId: res.actionMeta.landmarkId || landmarkId,
+            landmarkName,
             statusCue: res.actionMeta.statusCue || res.statusCue || res.actionLabel || '',
             topic: res.actionMeta.topic || res.intent || '',
             blackout: Boolean(state.blackout || res.action === 'cinematic_tour' || res.action === 'blackout_star' || res.action === 'weather_plan')
@@ -1898,6 +2096,8 @@
             action: res.action || 'none',
             starId: res.starId || '',
             starName: resolvedStar ? resolvedStar.name : '',
+            landmarkId,
+            landmarkName,
             statusCue: res.statusCue || res.actionLabel || '',
             topic: res.intent || '',
             blackout: Boolean(state.blackout || res.action === 'cinematic_tour' || res.action === 'blackout_star' || res.action === 'weather_plan')
@@ -1920,7 +2120,7 @@
       }
       saveAgentContext();
 
-      // Immediate 0ms voice playback + .is-speaking 3-bar champagne-gold soundwave!
+      // Immediate 0ms voice playback + subtle .is-voice-loading -> .is-speaking 3-bar champagne-gold soundwave!
       if (state.agentVoice) {
         playAgentVoice({ clipId: res.voiceClip || '', text: res.reply });
       }
@@ -1931,14 +2131,15 @@
           cancelPendingSheetAction();
           const scheduledAction = res.action;
           const scheduledStar = res.starId;
+          const scheduledLm = landmarkId;
           pendingSheetTimer = setTimeout(() => {
             pendingSheetTimer = null;
             if (myTurn === agentTurnSeq && state.agentOpen && !state.agentBusy) {
-              executeAgentAction(scheduledAction, scheduledStar);
+              executeAgentAction(scheduledAction, scheduledStar, scheduledLm);
             }
           }, 850);
         } else {
-          executeAgentAction(res.action, res.starId);
+          executeAgentAction(res.action, res.starId, landmarkId);
         }
       }
     } catch (_) {
@@ -2611,7 +2812,7 @@
       state.autoOrbit = false;
       animTarget = { yaw: HERO_YAW, pitch: HERO_PITCH, fov: HERO_FOV, slow: true, resumeOrbit: true, entrance: true };
     }
-    if (initPitch != null && !Number.isNaN(Number(initPitch))) { state.pitch = SE.clamp(Number(initPitch), -36, 78); state.autoOrbit = false; }
+    if (initPitch != null && !Number.isNaN(Number(initPitch))) { state.pitch = SE.clamp(Number(initPitch), -52, 78); state.autoOrbit = false; }
 
     // Set initial GPU weights immediately for zero flash on deep-link shots
     const initW = computeTargetWeights();
@@ -2635,7 +2836,8 @@
       state, vr, gyro, openSheet, setNightVision, applyPreset, flyTo,
       toggleGyroscope, deviceToLookVec, recalibrateGyroTo,
       openAgentDock, closeAgentDock, askXiaoXing, openStationSub,
-      runCinematicTour, cancelCinematicTour, exportFilmCard,
+      runCinematicTour, cancelCinematicTour, startPanoramicOrbit, focusLandmarkById,
+      executeAgentAction, exportFilmCard,
       openHiddenStageModal, playAgentVoice, stopAgentVoice,
       saveAgentContext, restoreAgentContext, clearAgentContext,
       gauge: SE.gauge, moonInfo: SE.moonInfo

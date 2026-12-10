@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-4';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-5';
 const NETWORK_TIMEOUT_MS = 2500;
 
 const APP_SHELL_ASSETS = [
@@ -173,7 +173,7 @@ self.addEventListener('install', (e) => {
         )
       );
       await cache.addAll(STATIC_MEDIA_ASSETS);
-      // Fetch fresh studio voice MP3s with no-cache so updated voice clips replace old HTTP cache
+      // Fetch fresh zero-pitch studio voice MP3s with no-cache to flush old audio cache cleanly
       await Promise.allSettled(
         VOICE_ASSETS.map((url) => cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {}))
       );

@@ -743,10 +743,21 @@ body.night-vision .agent-dock { background: rgba(16, 5, 7, 0.92); }
   width: 2px; height: 4px; border-radius: 2px; display: block;
   background: var(--gold-bright); box-shadow: 0 0 6px rgba(248, 223, 165, 0.7);
 }
+.agent-dock.is-voice-loading .voice-eq { opacity: 0.72; transform: scale(1); }
+.agent-dock.is-voice-loading .voice-eq i {
+  height: 4px;
+  animation: eqPrepare 1.1s ease-in-out infinite;
+}
+.agent-dock.is-voice-loading .voice-eq i:nth-child(2) { animation-delay: 0.16s; }
+.agent-dock.is-voice-loading .voice-eq i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes eqPrepare {
+  0%, 100% { opacity: 0.3; transform: scaleY(0.7); }
+  50%      { opacity: 0.95; transform: scaleY(1.2); }
+}
 .agent-dock.is-speaking .voice-eq { opacity: 1; transform: scale(1); }
 .agent-dock.is-speaking .voice-eq i:nth-child(1) { animation: eqBar 0.72s ease-in-out infinite; }
 .agent-dock.is-speaking .voice-eq i:nth-child(2) { animation: eqBar 0.58s ease-in-out 0.14s infinite; }
-.agent-dock.is-speaking .voice-eq i:nth-child(3) { animation: eqBar 0.66s ease-in-out 0.26s infinite; }
+.agent-dock.is-speaking .voice-eq i:nth-child(3) { animation-delay: 0.26s; animation: eqBar 0.66s ease-in-out 0.26s infinite; }
 @keyframes eqBar {
   0%, 100% { height: 3px; opacity: 0.55; }
   50%      { height: 11px; opacity: 1; }

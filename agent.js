@@ -9,11 +9,11 @@
   const DEFAULT_MINIMAX_URL = DEFAULT_PROXY_URL;
   const DEFAULT_MINIMAX_MODEL = 'MiniMax-M2.7-highspeed';
 
-  const LIVE_TIMEOUT_MS = 8500;
-  const TTS_TIMEOUT_MS = 4500;
+  const LIVE_TIMEOUT_MS = 9500;
+  const TTS_TIMEOUT_MS = 5000;
   const HEALTH_TIMEOUT_MS = 1800;
   const PROXY_HEALTH_TTL_MS = 30000;
-  const MAX_HISTORY_MESSAGES = 24;
+  const MAX_HISTORY_MESSAGES = 40; // 20 full turns verbatim; earlier turns compressed into rolling ledger
 
   const STORAGE_KEY_API = 'st_minimax_api_key_v1';
   const STORAGE_KEY_URL = 'st_minimax_api_url_v1';
@@ -23,7 +23,7 @@
   // 44-byte valid silent PCM WAV for synchronous iOS Safari / WeChat audio gesture unlock
   const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
-  // Hard safety filters preventing forbidden compound & exposed engineering/pitch jargon in user-facing UI
+  // Gentle, semantics-preserving filters preventing forbidden compound & exposed engineering/pitch jargon in UI
   const FORBIDDEN_COMPOUND_RE = /\u6000\u67d4\s*\u6587\u65c5/g;
   const JARGON_CLEANERS = [
     [/minimax(?:-[a-z0-9.\-_]+)?/gi, '云端智能'],
@@ -31,24 +31,29 @@
     [/\bagent\b/gi, '星空伙伴'],
     [/\btool(?:steps|s)?\b/gi, ''],
     [/端侧星历|演示端侧|端侧/g, '离线'],
-    [/零广告?投流|免费获客/g, '口碑相传'],
+    [/零广告?投流|免费获客/g, '口碑传播'],
     [/7\s*[:：]\s*3\s*(?:(?:代销)?分润)?/g, '前台联营'],
     [/晴雨\s*B\s*计划|阴雨\s*B\s*计划|B\s*计划/gi, '全景星空体验'],
     [/\bcanvas\b/gi, '暗房']
   ];
 
+  // 14 core embodied 360° VR & service actions (+ backward-compatible aliases)
   const ACTIONS = Object.freeze([
     'none',
+    'panoramic_orbit',
+    'focus_landmark',
     'cinematic_tour',
     'blackout_star',
     'aim_star',
-    'open_dome_star',
-    'weather_plan',
-    'open_film_capture',
-    'open_film',
     'show_daylight',
     'show_bluehour',
+    'night_vision_on',
+    'night_vision_off',
     'toggle_night_vision',
+    'weather_plan',
+    'open_dome_star',
+    'open_film_capture',
+    'open_film',
     'open_station_merch',
     'open_station_homestay',
     'open_station_study',
@@ -56,7 +61,62 @@
   ]);
   const ALLOWED_ACTIONS = new Set(ACTIONS);
 
-  // Expressive pre-rendered studio voice clips (Tier 1: 0ms, 100% offline & WeChat-safe)
+  // 4 physical architectural highlights on the 791m wooden deck
+  const LANDMARKS = Object.freeze({
+    mascot: {
+      id: 'mascot',
+      vrId: 'star_trace',
+      name: '珠光《星迹》雕塑',
+      shortName: '1.2m《星迹》雕塑',
+      cue: '已转向 1.2m《星迹》雕塑',
+      desc: '左前木台上立着 1.2 米高的珠光雾白《星迹》雕塑，香槟金折棱配 2200K 内透暖光，观星时随总控一键熄灭。'
+    },
+    curtain: {
+      id: 'curtain',
+      vrId: 'canopy',
+      name: '悬垂晶石星幕',
+      shortName: '左廊悬垂晶石星幕',
+      cue: '已仰望左廊晶石星幕',
+      desc: '左廊上方挂着水滴晶石星幕与仙后座光带，蓝调时刻点亮温柔层次，深度观星时随木楼总控彻底归零零出光。'
+    },
+    stairs: {
+      id: 'stairs',
+      vrId: 'stairwell',
+      name: '敞开楼梯井与 130m 石阶',
+      shortName: '右侧留空安全楼梯',
+      cue: '已转向右侧留空楼梯井',
+      desc: '右侧楼梯井 100% 留空不挡通行，确保夜间上下安全，向下无缝衔接 8 支免拉线太阳能星芒投影柱与 130 米石阶。'
+    },
+    polaris_sight: {
+      id: 'polaris_sight',
+      vrId: 'polaris_ring',
+      name: '北极星准星稳拍位',
+      shortName: '北极星准星稳拍位',
+      cue: '已转向北极星准星位',
+      desc: '西侧栏杆装有直径 22 厘米的极简北极星准星环，既能一眼校准正北找星，又能稳稳托住 35mm 透卡和手机长曝。'
+    }
+  });
+  const VALID_LANDMARK_IDS = new Set(Object.keys(LANDMARKS));
+
+  // Normalize aliases if cloud LLM emits app.js legacy landmark IDs
+  function normalizeLandmarkId(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s) return '';
+    if (VALID_LANDMARK_IDS.has(s)) return s;
+    const aliasMap = {
+      star_trace: 'mascot',
+      sculpture: 'mascot',
+      canopy: 'curtain',
+      star_curtain: 'curtain',
+      stairwell: 'stairs',
+      stair: 'stairs',
+      polaris_ring: 'polaris_sight',
+      polaris_ring_sight: 'polaris_sight'
+    };
+    return aliasMap[s] || '';
+  }
+
+  // Expressive pre-rendered studio voice clips (used ONLY for welcome, 3 story episodes, and offline fallback!)
   const VOICE_CLIPS = Object.freeze({
     welcome: './assets/voice/welcome.mp3',
     blackout_star: './assets/voice/blackout_star.mp3',
@@ -115,13 +175,13 @@
       aliases: ['织女星', '织女', 'vega', '天琴座'],
       whyBright: '离地球只有25光年，光度约太阳40倍，清透蓝白格外显眼',
       visitor: '银河西岸蓝白主星，距地球25光年，25年前的星光正落进眼里。',
-      kids: '织女星穿着闪亮的蓝白裙子，它的光跑了整整25年才来到小梁前！'
+      kids: '织女星就像挂在银河边的小蓝灯，它的光跑了整整25年才来到小梁前！'
     },
     capella: {
       aliases: ['五车二', 'capella', '御夫座'],
       whyBright: '由一对巨星领衔的四合星系统，合起来光度超太阳百倍，距地42.9光年',
       visitor: '东北山脊金黄主星，距地球42.9光年，是明亮的四合星系统。',
-      kids: '五车二是东北方金黄色的四胞胎星星，星光跑了42.9年来看你！'
+      kids: '五车二是东北方金黄色的四胞胎星星，星光跑了42.9年才来看你！'
     },
     rigel: {
       aliases: ['参宿七', 'rigel', '猎户左足'],
@@ -180,7 +240,9 @@
 
   function sanitizeText(str) {
     if (typeof str !== 'string') return '';
-    let out = str.replace(FORBIDDEN_COMPOUND_RE, '怀柔星空体验');
+    let out = str
+      .replace(FORBIDDEN_COMPOUND_RE, '怀柔星空体验')
+      .replace(/\s*\[(?:动作|状态|星体|地标|话题):[^\]]*\]/g, '');
     for (const [re, rep] of JARGON_CLEANERS) {
       out = out.replace(re, rep);
     }
@@ -192,7 +254,7 @@
     if (clean.length <= maxChars) return clean;
     const cut = clean.slice(0, maxChars);
     const lastStop = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'));
-    if (lastStop >= Math.floor(maxChars * 0.52)) return cut.slice(0, lastStop + 1);
+    if (lastStop >= Math.floor(maxChars * 0.55)) return cut.slice(0, lastStop + 1);
     return cut.replace(/[，、；：,\s]+$/, '') + '。';
   }
 
@@ -204,7 +266,6 @@
     }
   }
 
-  // Safely absorb private stage-device hash config (#mmkey=...&mmurl=...&mmtts=...) without ever sending it to servers
   function absorbHashConfig() {
     try {
       if (typeof location === 'undefined' || !hasStorage()) return;
@@ -296,13 +357,11 @@
     const rawTtsUrl = (rawCfg && rawCfg.ttsUrl !== undefined ? String(rawCfg.ttsUrl).trim() : base.ttsUrl) || '';
     const explicitModel = rawCfg && rawCfg.model !== undefined ? String(rawCfg.model).trim() : (base.hasCustomModel ? base.model : '');
 
-    // If stage operator pastes a local MiniMax key without changing default proxy URL, route direct to MiniMax
     const usesDefaultProxy = !apiKey && rawUrl === DEFAULT_PROXY_URL;
     const chatUrl = apiKey && rawUrl === DEFAULT_PROXY_URL ? DEFAULT_DIRECT_MINIMAX_URL : rawUrl;
     const ttsUrl = rawTtsUrl || DEFAULT_TTS_PROXY_URL;
     const usesDefaultTtsProxy = ttsUrl === DEFAULT_TTS_PROXY_URL;
 
-    // Auto-adopt server champion model from /health when using default proxy with no manual override
     const model = explicitModel
       || (usesDefaultProxy && proxyHealthCache && proxyHealthCache.model ? proxyHealthCache.model : DEFAULT_MINIMAX_MODEL);
 
@@ -454,7 +513,9 @@
   }
 
   function detectMentionedStarId(text) {
-    const ql = String(text || '').toLowerCase();
+    const ql = String(text || '')
+      .replace(/北极星准[星拍]位?/g, '')
+      .toLowerCase();
     if (!ql) return '';
     for (const [id, profile] of Object.entries(STAR_PROFILES)) {
       if (profile.aliases.some((kw) => ql.includes(kw.toLowerCase()))) return id;
@@ -463,6 +524,7 @@
   }
 
   function inferTopicFromTextOrAction(action, text) {
+    if (action === 'panoramic_orbit' || action === 'focus_landmark') return 'landmark';
     if (action === 'open_station_merch') return 'merch';
     if (action === 'open_station_homestay') return 'homestay';
     if (action === 'open_station_study') return 'study';
@@ -470,6 +532,7 @@
     if (action === 'weather_plan') return 'weather';
     if (action === 'cinematic_tour' || action === 'blackout_star' || action === 'aim_star' || action === 'open_dome_star') return 'star';
     const q = String(text || '');
+    if (/(雕塑|星幕|楼梯|准星)/.test(q)) return 'landmark';
     if (/(透卡|星盘|礼盒|好物|文创)/.test(q)) return 'merch';
     if (/(民宿|THK-791|小院|房卡)/i.test(q)) return 'homestay';
     if (/(研学|亲子|教具|旅行社)/.test(q)) return 'study';
@@ -480,50 +543,86 @@
     return 'general';
   }
 
-  // Extract clean 12-turn conversation memory (strips duplicate trailing user turn & anchors first/last stars & topic)
-  function extractHistoryContext(history, currentUserText, tel) {
-    const raw = Array.isArray(history) ? history.slice(-MAX_HISTORY_MESSAGES) : [];
-    const curTrim = String(currentUserText || '').trim();
-    const cleaned = [];
+  // Dual-layer memory: scan ALL turns for rolling ledger + keep latest 40 messages (20 full turns) verbatim
+  function buildEarlyMemoryLedger(overflowItems, tel) {
+    if (!overflowItems.length) return '';
+    const stars = [];
+    const seenStars = new Set();
+    const landmarks = [];
+    const seenLm = new Set();
+    const prefs = [];
+    const seenPrefs = new Set();
+    const earlyQuestions = [];
 
-    for (let i = 0; i < raw.length; i++) {
-      const m = raw[i];
-      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
-      const txt = typeof m.text === 'string' ? m.text.trim() : (typeof m.content === 'string' ? m.content.trim() : '');
-      if (!txt) continue;
-      cleaned.push({ role: m.role, text: txt, actionMeta: m.actionMeta && typeof m.actionMeta === 'object' ? m.actionMeta : null });
-    }
+    const addPref = (tag) => {
+      if (!seenPrefs.has(tag)) { seenPrefs.add(tag); prefs.push(tag); }
+    };
 
-    // CRITICAL FIX: app.js pushes current user turn BEFORE calling ask(); avoid duplicating it!
-    if (cleaned.length && cleaned[cleaned.length - 1].role === 'user' && curTrim && cleaned[cleaned.length - 1].text === curTrim) {
-      cleaned.pop();
-    }
+    for (const item of overflowItems) {
+      const metaStar = item.actionMeta && VALID_STAR_IDS.has(item.actionMeta.starId) ? item.actionMeta.starId : '';
+      const hitStar = metaStar || detectMentionedStarId(item.text);
+      if (hitStar && !seenStars.has(hitStar)) {
+        seenStars.add(hitStar);
+        const s = resolveStar(tel, hitStar);
+        stars.push(`${s.name}(${s.ly}光年)`);
+      }
 
-    // Drop orphan leading assistant message if window sliced mid-conversation
-    while (cleaned.length && cleaned[0].role === 'assistant') {
-      cleaned.shift();
-    }
+      const metaLm = item.actionMeta ? normalizeLandmarkId(item.actionMeta.landmarkId) : '';
+      if (metaLm && LANDMARKS[metaLm] && !seenLm.has(metaLm)) {
+        seenLm.add(metaLm);
+        landmarks.push(LANDMARKS[metaLm].shortName);
+      }
 
-    // Enforce alternating user/assistant hygiene for OpenAI/MiniMax chat templates
-    const alternating = [];
-    for (const item of cleaned) {
-      const prev = alternating[alternating.length - 1];
-      if (prev && prev.role === item.role) {
-        prev.text = `${prev.text}\n${item.text}`.slice(-260);
-        if (item.actionMeta) prev.actionMeta = item.actionMeta;
-      } else {
-        alternating.push({ ...item });
+      if (item.role === 'user') {
+        if (/(小朋友|小孩|孩子|娃|\d+\s*岁|亲子)/.test(item.text)) addPref('亲子/带娃');
+        if (/(民宿老板|开民宿|民宿合作|小院)/.test(item.text)) addPref('民宿合作关注');
+        if (/(评委|路演|决赛|质疑|商业模式|赚钱)/.test(item.text)) addPref('评委/商业视角');
+        if (/(研学|学校|老师|机构)/.test(item.text)) addPref('研学教育');
+        if (/(摄影|拍照|长曝|底片|透卡)/.test(item.text)) addPref('观星摄影');
+
+        const compactQ = sanitizeText(item.text).replace(/[？?！!。，,\s]+/g, '').slice(0, 14);
+        if (compactQ.length >= 4 && earlyQuestions.length < 4 && !earlyQuestions.includes(compactQ)) {
+          earlyQuestions.push(compactQ);
+        }
       }
     }
 
+    const parts = [];
+    if (stars.length) parts.push(`看过星:${stars.slice(0, 5).join('、')}`);
+    if (landmarks.length) parts.push(`逛过:${landmarks.slice(0, 4).join('、')}`);
+    if (prefs.length) parts.push(`偏好:${prefs.slice(0, 3).join('/')}`);
+    if (earlyQuestions.length) parts.push(`早期聊过:${earlyQuestions.join('；')}`);
+    return parts.join('｜').slice(0, 240);
+  }
+
+  function extractHistoryContext(history, currentUserText, tel) {
+    const rawAll = Array.isArray(history) ? history : [];
+    const curTrim = String(currentUserText || '').trim();
+    const allCleaned = [];
+
+    for (let i = 0; i < rawAll.length; i++) {
+      const m = rawAll[i];
+      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+      const txt = typeof m.text === 'string' ? m.text.trim() : (typeof m.content === 'string' ? m.content.trim() : '');
+      if (!txt) continue;
+      allCleaned.push({ role: m.role, text: txt, actionMeta: m.actionMeta && typeof m.actionMeta === 'object' ? m.actionMeta : null });
+    }
+
+    // Dedupe trailing current user turn if caller pushed before ask()
+    if (allCleaned.length && allCleaned[allCleaned.length - 1].role === 'user' && curTrim && allCleaned[allCleaned.length - 1].text === curTrim) {
+      allCleaned.pop();
+    }
+
+    // Extract session-wide first/last anchors across ALL history (even 50 turns deep!)
     let firstStarId = '';
     let lastStarId = '';
+    let lastLandmarkId = '';
     let lastTopic = 'general';
     let lastAssistantText = '';
-    let userTurns = 0;
+    let totalUserTurns = 0;
 
-    for (const item of alternating) {
-      if (item.role === 'user') userTurns++;
+    for (const item of allCleaned) {
+      if (item.role === 'user') totalUserTurns++;
       if (item.role === 'assistant') lastAssistantText = item.text;
       const metaStar = item.actionMeta && VALID_STAR_IDS.has(item.actionMeta.starId) ? item.actionMeta.starId : '';
       const textStar = detectMentionedStarId(item.text);
@@ -532,16 +631,44 @@
         if (!firstStarId) firstStarId = starHit;
         lastStarId = starHit;
       }
+      const metaLm = item.actionMeta ? normalizeLandmarkId(item.actionMeta.landmarkId) : '';
+      if (metaLm) lastLandmarkId = metaLm;
+
       const metaTopic = item.actionMeta && item.actionMeta.topic ? item.actionMeta.topic : '';
       const inferred = metaTopic || inferTopicFromTextOrAction(item.actionMeta ? item.actionMeta.action : '', item.text);
       if (inferred && inferred !== 'general') lastTopic = inferred;
     }
 
+    // Split into Layer 2 (early overflow ledger) + Layer 1 (latest 40 messages verbatim)
+    const overflowCount = Math.max(0, allCleaned.length - MAX_HISTORY_MESSAGES);
+    const overflowItems = overflowCount > 0 ? allCleaned.slice(0, overflowCount) : [];
+    const recentSlice = overflowCount > 0 ? allCleaned.slice(overflowCount) : allCleaned.slice();
+
+    while (recentSlice.length && recentSlice[0].role === 'assistant') {
+      overflowItems.push(recentSlice.shift());
+    }
+
+    const alternating = [];
+    for (const item of recentSlice) {
+      const prev = alternating[alternating.length - 1];
+      if (prev && prev.role === item.role) {
+        prev.text = `${prev.text}\n${item.text}`.slice(-280);
+        if (item.actionMeta) prev.actionMeta = item.actionMeta;
+      } else {
+        alternating.push({ ...item });
+      }
+    }
+
+    const earlySummary = buildEarlyMemoryLedger(overflowItems, tel);
+
     return {
       messages: alternating,
-      turnNumber: userTurns + 1,
+      earlySummary,
+      overflowCount: overflowItems.length,
+      turnNumber: totalUserTurns + 1,
       firstStarId,
       lastStarId,
+      lastLandmarkId,
       lastTopic,
       lastAssistantText,
       firstStar: firstStarId ? resolveStar(tel, firstStarId) : null,
@@ -553,25 +680,30 @@
     return { id, icon, tool, label, detail, status: 'done', delayMs };
   }
 
-  // Minimalist single-line golden cue (<= 18 chars after leading symbol, zero engineering jargon)
-  function buildStatusCue(action, tel, star, intentHint) {
+  // Minimalist single-line golden cue (<= 18 chars after symbol, zero engineering jargon)
+  function buildStatusCue(action, tel, star, landmarkId, intentHint) {
     const m = tel.moon;
     const s = star || tel.topStars[0];
+    const lm = landmarkId && LANDMARKS[landmarkId] ? LANDMARKS[landmarkId] : null;
+    if (action === 'focus_landmark' && lm) return `✦ ${lm.cue}`;
     const bodyMap = {
+      panoramic_orbit: '360° 环游 791m 观星台',
       cinematic_tour: `已熄灭木楼灯光 · 锁定${s.name}`,
       blackout_star: `已熄灯暗场 · 锁定${s.name}`,
       aim_star: intentHint === 'kids_story' ? `星空小故事 · 锁定${s.name}` : `镜头已锁定 · ${s.name}`,
       open_dome_star: `已展开天穹星盘 · ${s.name}`,
       weather_plan: `已切全景银河 · 锁定${s.name}`,
-      open_film_capture: `已取景 · 冲印35mm底片`,
-      open_film: `已打开35mm星光暗房`,
-      show_daylight: `已切换 16:00 午后晴光`,
-      show_bluehour: `已恢复 18:35 蓝调星幕`,
-      toggle_night_vision: `已开启暗夜红光护眼`,
-      open_station_merch: `已打开星光驿站 · 星空好物`,
-      open_station_homestay: `已打开星光驿站 · 民宿礼遇`,
-      open_station_study: `已打开星光驿站 · 亲子观星`,
-      open_station_drama: `已打开星光驿站 · 星空故事`
+      open_film_capture: '已取景 · 冲印35mm底片',
+      open_film: '已打开35mm星光暗房',
+      show_daylight: lm ? '已切 16:00 晴光 · 聚焦雕塑' : '已切换 16:00 午后晴光',
+      show_bluehour: '已恢复 18:35 蓝调星幕',
+      night_vision_on: '已开启暗夜红光护眼',
+      night_vision_off: '已关闭暗夜红光护眼',
+      toggle_night_vision: '已切换暗夜红光护眼',
+      open_station_merch: '已打开星光驿站 · 星空好物',
+      open_station_homestay: '已打开星光驿站 · 民宿礼遇',
+      open_station_study: '已打开星光驿站 · 亲子观星',
+      open_station_drama: '已打开星光驿站 · 星空故事'
     };
     if (bodyMap[action]) return `✦ ${bodyMap[action]}`;
     if (intentHint === 'identity') return '✦ 791m 银河谷 · 小星伴游';
@@ -581,19 +713,25 @@
     if (intentHint === 'study_qa') return '✦ 北纬41° 亲子研学教具包';
     if (intentHint === 'drama_qa') return '✦ 《星迹》星空微短剧';
     if (intentHint === 'ownership') return '✦ 791m 木楼产权与轻落地';
+    if (intentHint === 'travel_tips') return '✦ 怀柔汤河口山谷贴士';
+    if (intentHint === 'pitch_qa') return '✦ 轻资产落地与商业逻辑';
     if (intentHint === 'team_tech') return '✦ 关于小星与山谷团队';
     if (intentHint === 'differentiation') return '✦ 791m 真暗夜观星特色';
     return `✦ ${m.phaseName} ${m.illum}% · 暗夜${m.grade}`;
   }
 
-  // Compact internal steps (plain natural Chinese only, zero code identifiers or jargon)
-  function buildToolSteps(action, tel, star, intentHint) {
+  function buildToolSteps(action, tel, star, landmarkId, intentHint) {
     const m = tel.moon;
     const s = star || tel.topStars[0];
+    const lm = landmarkId && LANDMARKS[landmarkId] ? LANDMARKS[landmarkId] : null;
     const az = Math.round(s.az);
     const alt = Math.round(s.alt);
 
     switch (action) {
+      case 'panoramic_orbit':
+        return [step('orbit', '✦', '全景', '360° 电影缓摇环游', '随时触屏可接管视角', 0)];
+      case 'focus_landmark':
+        return [step('landmark', '✦', '地标', lm ? lm.cue : '镜头已聚焦地标', lm ? lm.name : '791m 木台实景', 0)];
       case 'cinematic_tour':
         return [
           step('ephemeris', '✦', '星历', `今夜${m.phaseName} ${m.illum}%`, `暗夜${m.grade}`, 0),
@@ -615,11 +753,15 @@
       case 'open_film':
         return [step('develop', '✦', '暗房', `冲印35mm底片 · ${s.name}`, tel.homestayUnlocked ? `含民宿金印 ${tel.homestayCode || 'THK-791'}` : '长按即可保存相册', 0)];
       case 'show_daylight':
-        return [step('lighting', '✦', '光影', '切换 16:00 午后晴光', '透卡白昼借景出片', 0)];
+        return [step('lighting', '✦', '光影', '切换 16:00 午后晴光', lm ? `聚焦${lm.shortName}` : '透卡白昼借景出片', 0)];
       case 'show_bluehour':
         return [step('lighting', '✦', '光影', '恢复 18:35 蓝调星幕', '左廊微光 · 右梯留空', 0)];
+      case 'night_vision_on':
+        return [step('nv_on', '✦', '护眼', '开启暗夜红光护眼', '保护肉眼暗适应', 0)];
+      case 'night_vision_off':
+        return [step('nv_off', '✦', '护眼', '关闭暗夜红光护眼', '恢复原色星穹', 0)];
       case 'toggle_night_vision':
-        return [step('nv', '✦', '护眼', '开启暗夜红光护眼', '保护肉眼暗适应', 0)];
+        return [step('nv', '✦', '护眼', '切换暗夜红光护眼', '保护肉眼暗适应', 0)];
       case 'open_station_merch':
         return [step('station', '✦', '驿站', '打开星空好物', '透卡 · 星盘 · 礼盒', 0)];
       case 'open_station_homestay':
@@ -629,18 +771,18 @@
       case 'open_station_drama':
         return [step('station', '✦', '驿站', '打开星空故事', '3集精选语音试读', 0)];
       default:
-        return [step('sky', '✦', '星况', buildStatusCue('none', tel, s, intentHint).replace(/^✦\s*/, ''), `${s.dir} ${az}° · ${s.name}`, 0)];
+        return [step('sky', '✦', '星况', buildStatusCue('none', tel, s, '', intentHint).replace(/^✦\s*/, ''), `${s.dir} ${az}° · ${s.name}`, 0)];
     }
   }
 
   function moodForAction(action, isKids) {
-    if (action === 'cinematic_tour' || action === 'blackout_star' || action === 'weather_plan' || action === 'open_film_capture') {
+    if (['cinematic_tour', 'blackout_star', 'weather_plan', 'open_film_capture', 'panoramic_orbit', 'focus_landmark'].includes(action)) {
       return 'casting';
     }
-    if (isKids || action === 'open_station_study' || action === 'open_station_drama' || action === 'open_station_homestay') {
+    if (isKids || ['open_station_study', 'open_station_drama', 'open_station_homestay'].includes(action)) {
       return 'happy';
     }
-    if (action === 'toggle_night_vision' || action === 'show_bluehour' || action === 'show_daylight') {
+    if (['night_vision_on', 'night_vision_off', 'toggle_night_vision', 'show_bluehour', 'show_daylight'].includes(action)) {
       return 'calm';
     }
     return 'guide';
@@ -657,23 +799,27 @@
     reply,
     action = 'none',
     starId = '',
+    landmarkId = '',
     voiceClip = '',
     statusCue,
     actionLabel,
     followups = [],
     tel,
     isKids = false,
-    maxReplyChars = 76
+    maxReplyChars = 108
   }) {
     const cleanAction = ALLOWED_ACTIONS.has(action) ? action : 'none';
     const needsStar = ['cinematic_tour', 'blackout_star', 'aim_star', 'open_dome_star', 'weather_plan', 'open_film_capture', 'open_film'].includes(cleanAction);
     const resolvedStar = resolveStar(tel, starId || tel.selectedStarId);
     const finalStarId = needsStar ? resolvedStar.id : (VALID_STAR_IDS.has(starId) ? starId : '');
+    const cleanLm = normalizeLandmarkId(landmarkId);
+    const finalLandmarkId = cleanAction === 'focus_landmark' ? (cleanLm || 'mascot') : cleanLm;
+    const lmObj = finalLandmarkId ? LANDMARKS[finalLandmarkId] : null;
     const finalReply = clipConcise(reply, maxReplyChars);
-    const computedCue = sanitizeText(statusCue || buildStatusCue(cleanAction, tel, resolvedStar, intent));
+    const computedCue = sanitizeText(statusCue || buildStatusCue(cleanAction, tel, resolvedStar, finalLandmarkId, intent));
     const finalCue = computedCue.startsWith('✦') ? computedCue : `✦ ${computedCue}`;
     const finalLabel = sanitizeText(actionLabel !== undefined ? actionLabel : finalCue.replace(/^✦\s*/, ''));
-    const finalSteps = buildToolSteps(cleanAction, tel, resolvedStar, intent);
+    const finalSteps = buildToolSteps(cleanAction, tel, resolvedStar, finalLandmarkId, intent);
     const validClip = voiceClip && VOICE_CLIPS[voiceClip] ? voiceClip : '';
     const finalTopic = topic || inferTopicFromTextOrAction(cleanAction, finalReply);
     const cleanFollowups = (Array.isArray(followups) ? followups : [])
@@ -691,6 +837,7 @@
       reply: finalReply,
       action: cleanAction,
       starId: finalStarId,
+      landmarkId: finalLandmarkId,
       voiceClip: validClip,
       statusCue: finalCue,
       actionLabel: finalLabel,
@@ -698,6 +845,8 @@
         action: cleanAction,
         starId: finalStarId || (VALID_STAR_IDS.has(starId) ? starId : ''),
         starName: finalStarId ? resolvedStar.name : (VALID_STAR_IDS.has(starId) ? resolveStar(tel, starId).name : ''),
+        landmarkId: finalLandmarkId,
+        landmarkName: lmObj ? lmObj.name : '',
         statusCue: finalCue,
         topic: finalTopic
       },
@@ -735,23 +884,144 @@
     const wantsOpenPage = /(打开|展开|看看|去看|带我去|直达|进入|核销|领民宿礼遇|看星空好物|看星空微剧|打开亲子观星)/.test(q);
     const inActiveChat = ctx.messages.length > 0;
 
-    // 0a. Cross-turn memory recall ("对了，你刚才最开始帮我找的是哪颗星来着？")
-    if (/(最开始|一开始|第一颗|刚才.*哪颗|之前.*哪颗|记得.*哪颗)/.test(q) && (ctx.firstStar || ctx.lastStar)) {
+    // 0a. Cross-turn memory recall ("对了，刚才第 5 轮/最开始帮我锁的那颗亮星叫什么来着？")
+    if (/(最开始|一开始|第一颗|第\s*\d+\s*轮|刚才.*哪颗|之前.*哪颗|记得.*哪颗|刚才.*亮星.*叫什么)/.test(q) && (ctx.firstStar || ctx.lastStar)) {
       const s = ctx.firstStar || ctx.lastStar;
       return finish({
         intent: 'star_recall',
         topic: 'star',
         mood: 'happy',
         starId: s.id,
-        reply: `我记得清清楚楚！最开始帮你找的是${s.name}（${s.constName}），距地球${s.ly}光年，此刻就在${s.dir}仰角${Math.round(s.alt)}°。`,
+        reply: `我记得清清楚楚！刚才帮你锁定的亮星是${s.name}（${s.constName}），距地球约${s.ly}光年，此刻就在${s.dir}仰角${Math.round(s.alt)}°。`,
         action: 'none',
         voiceClip: '',
         followups: ['冲印此刻底片', '再找一颗亮星']
       });
     }
 
-    // 0b. Kid-friendly re-explanation of previous star / topic ("换成给 8 岁小朋友听的话再讲一遍")
-    if ((/(小朋友|小孩|孩子|\d+\s*岁|通俗|简单|童趣)/.test(q) && /(再讲|重讲|讲一遍|说一遍|解释|听得懂|换.*话|换.*口吻)/.test(q)) || /^(?:再讲一遍|换个说法)$/.test(q)) {
+    // 0b. Explicit 360° panoramic orbit ("环游观星台" / "带我 360 度环顾一圈观星台吧")
+    if (/(环游观星台|环顾一圈|带我环顾|360度|360°|逛一圈|转一圈|看看四周|看看周围|环游木台)/.test(q)) {
+      return finish({
+        intent: 'panoramic_orbit',
+        topic: 'landmark',
+        mood: 'casting',
+        reply: '好呀，这就带你360°慢慢环顾791米木台！左廊挂着晶石星幕和1.2米《星迹》雕塑，右侧敞开楼梯通向130米星芒石阶，随时触屏就能停下细看。',
+        action: 'panoramic_orbit',
+        voiceClip: '',
+        followups: ['看星星雕塑', '熄灯看星']
+      });
+    }
+
+    // 0c. Explicit daylight wood deck pill ("看白天木楼" -> 16:00 sunlight + mascot focus)
+    if (/^(?:✦\s*)?(?:看白天木楼|白天木楼|看看白天木楼)$/.test(q) || (/(白天|下午|午后|晴光|16点)/.test(q) && /(木楼|观星台|长啥样|看看|切到|切换)/.test(q))) {
+      return finish({
+        intent: 'show_daylight',
+        topic: 'landmark',
+        mood: 'calm',
+        landmarkId: 'mascot',
+        reply: '已为你切到16:00夏日晴光！白天的燕山木台同样清朗，左前实心木台立着1.2米珠光《星迹》雕塑，举起35mm光学透卡对准轮廓就能拍出银河大片。',
+        action: 'show_daylight',
+        voiceClip: '',
+        followups: ['熄灯看星', '环游观星台']
+      });
+    }
+
+    // 0d. 4 Physical Architectural Landmarks focus_landmark
+    if (/(星星雕塑|星迹雕塑|雕塑|雕像|珠光星|大星星|五角星在哪)/.test(q)) {
+      return finish({
+        intent: 'focus_landmark',
+        topic: 'landmark',
+        mood: 'casting',
+        landmarkId: 'mascot',
+        reply: LANDMARKS.mascot.desc,
+        action: 'focus_landmark',
+        voiceClip: '',
+        followups: ['看晶石星幕', '熄灯看星']
+      });
+    }
+    if (/(晶石星幕|悬垂星幕|看星幕|左廊|灯串|仙后座光带)/.test(q)) {
+      return finish({
+        intent: 'focus_landmark',
+        topic: 'landmark',
+        mood: 'casting',
+        landmarkId: 'curtain',
+        reply: LANDMARKS.curtain.desc,
+        action: 'focus_landmark',
+        voiceClip: '',
+        followups: ['看留空楼梯', '熄灯看星']
+      });
+    }
+    if (/(看.*楼梯|留空楼梯|安全楼梯|楼梯井在哪|看看石阶|右侧楼梯)/.test(q)) {
+      return finish({
+        intent: 'focus_landmark',
+        topic: 'landmark',
+        mood: 'casting',
+        landmarkId: 'stairs',
+        reply: LANDMARKS.stairs.desc,
+        action: 'focus_landmark',
+        voiceClip: '',
+        followups: ['看北极星准星', '熄灯看星']
+      });
+    }
+    if (/(北极星准星|准星环|稳拍位|西侧栏杆|怎么架手机)/.test(q)) {
+      return finish({
+        intent: 'focus_landmark',
+        topic: 'landmark',
+        mood: 'casting',
+        landmarkId: 'polaris_sight',
+        reply: LANDMARKS.polaris_sight.desc,
+        action: 'focus_landmark',
+        voiceClip: '',
+        followups: ['熄灯看星', '冲印此刻底片']
+      });
+    }
+
+    // 0e. Explicit idempotent DarkSky Night Vision OFF / ON (ZERO accidental inversion!)
+    if (/(关掉|关闭|退出|取消|不要|别开|恢复原色).*(红光|护眼|夜视)|(?:红光|护眼|夜视).*(关掉|关闭|关了|退出|取消)/.test(q)) {
+      return finish({
+        intent: 'night_vision_off',
+        topic: 'star',
+        mood: 'calm',
+        reply: '好，已经把暗夜红光护眼模式关掉啦，现在恢复原色星穹视野。',
+        action: 'night_vision_off',
+        voiceClip: '',
+        followups: ['熄灯看星', '环游观星台']
+      });
+    }
+    if (/(打开|开启|切到|切换|启动|开一下).*(红光|护眼|夜视|darksky)|(?:红光|护眼|夜视|darksky).*(打开|开启|开一下|打开吧|模式)|^(?:暗夜红光|红光护眼|红光)$/i.test(q)) {
+      return finish({
+        intent: 'night_vision_on',
+        topic: 'star',
+        mood: 'calm',
+        reply: '已开启暗夜红光护眼！柔和红光不破坏肉眼暗适应，看清亮星方位后就能放心息屏用真眼看银河。',
+        action: 'night_vision_on',
+        voiceClip: '',
+        followups: ['关闭暗夜红光', '打开天穹星盘']
+      });
+    }
+
+    // 0f. Strong pronoun follow-up + optional 8-year-old kids tone ("它离我们有多远？给 8 岁小孩怎么讲？")
+    if (/(?:它|这颗|那颗).*(多远|距离|光年|为什么.*亮|怎么找|多高|什么颜色|在哪|故事|小孩|小朋友|\d+\s*岁)|^(?:它多远|离我们多远|为什么这么亮|怎么找它)/.test(q)) {
+      const s = ctx.lastStar || resolveStar(tel, tel.selectedStarId);
+      const profile = STAR_PROFILES[s.id] || STAR_PROFILES.vega;
+      const wantsKids = /(小朋友|小孩|孩子|\d+\s*岁|童趣)/.test(q);
+      const reply = wantsKids
+        ? `${s.name}离地球约${s.ly}光年！给小朋友可以这样讲：${profile.kids}`
+        : `${s.name}距地球约${s.ly}光年（视星等${s.mag.toFixed(2)}），${profile.whyBright}，面向${s.dir}抬手约${Math.max(1, Math.round(s.alt / 10))}拳高即可找到。`;
+      return finish({
+        intent: 'star_followup',
+        topic: 'star',
+        mood: wantsKids ? 'happy' : 'guide',
+        starId: s.id,
+        reply,
+        action: 'none',
+        voiceClip: '',
+        followups: ['冲印此刻底片', '再找一颗亮星']
+      });
+    }
+
+    // 0g. Kid-friendly re-explanation of previous star / topic ("换成给 8 岁小朋友听的话再讲一遍")
+    if ((/(小朋友|小孩|孩子|\d+\s*岁|通俗|简单|童趣)/.test(q) && /(再讲|重讲|讲一遍|说一遍|解释|听得懂|换.*话|换.*口吻|怎么讲)/.test(q)) || /^(?:再讲一遍|换个说法)$/.test(q)) {
       const s = ctx.lastStar || top;
       const profile = STAR_PROFILES[s.id] || STAR_PROFILES.capella;
       return finish({
@@ -766,36 +1036,49 @@
       });
     }
 
-    // 0c. Strong pronoun follow-up on previous star ("它离我们有多远？为什么这么亮？")
-    if (/(?:它|这颗|那颗).*(多远|距离|光年|为什么.*亮|怎么找|多高|什么颜色|在哪|故事)|^(?:它多远|离我们多远|为什么这么亮|怎么找它)/.test(q)) {
-      const s = ctx.lastStar || resolveStar(tel, tel.selectedStarId);
-      const profile = STAR_PROFILES[s.id] || STAR_PROFILES.vega;
+    // 0h. Open-domain Huairou Tanghekou travel / clothing / food advice ("穿羽绒服够吗？有啥好吃的？")
+    if (/(羽绒服|穿什么|冷不冷|保暖|好吃|美食|吃饭|虹鳟鱼|农家菜|交通|自驾|怎么去|停车)/.test(q)) {
       return finish({
-        intent: 'star_followup',
-        topic: 'star',
-        mood: 'guide',
-        starId: s.id,
-        reply: `${s.name}距地球约${s.ly}光年（视星等${s.mag.toFixed(2)}），${profile.whyBright}，面向${s.dir}抬手约${Math.max(1, Math.round(s.alt / 10))}拳高即可找到。`,
+        intent: 'travel_tips',
+        topic: 'general',
+        mood: 'happy',
+        reply: '冬夜小梁前791米山顶比市区低5到8度、山风也更透亮，厚羽绒服配帽子手套和暖宝宝最稳妥；山脚汤河口镇有热乎的怀柔虹鳟鱼和柴锅炖，吃饱再上山看星最舒服！',
         action: 'none',
         voiceClip: '',
-        followups: ['冲印此刻底片', '再找一颗亮星']
+        followups: ['熄灯看星', '领民宿礼遇']
       });
     }
 
-    // 0d. Clear identity check ("你好，你是谁？" / "你是谁？")
-    if (/(?:你是谁|你叫什么|介绍一下你自己|自我介绍)/.test(q)) {
+    // 0i. Judge skepticism on student team / monetization / landing ("评委质疑大学生项目怎么赚钱落地")
+    if (/(大学生|质疑|怎么帮我答|评委问|怎么赚钱落地|靠什么活)/.test(q)) {
+      return finish({
+        intent: 'pitch_qa',
+        topic: 'merch',
+        mood: 'guide',
+        reply: '可以这样稳稳回应：我们不拿地不垫资盖楼，木楼产权100%归镇村；先用高复购的35mm透卡与41°星盘切入汤河口民宿入住礼与亲子研学教具包，小步试产滚动回本，再按点位轻采购微更新，3天可复制。',
+        action: 'none',
+        voiceClip: '',
+        followups: ['看星空好物', '领民宿礼遇']
+      });
+    }
+
+    // 0j. Clear identity check & friendly voice compliment ("你好呀，你到底是谁？怎么声音挺好听的")
+    if (/(?:你是谁|到底是谁|你叫什么|介绍一下你自己|自我介绍)/.test(q)) {
+      const praised = /(好听|可爱|聪明|厉害)/.test(q);
       return finish({
         intent: 'identity',
         topic: 'general',
         mood: 'happy',
-        reply: `你好呀！我是小星，守在怀柔汤河口镇小梁前791米银河谷观星台的珠光五角星伙伴，能为你控灯找星、讲星空故事。`,
+        reply: praised
+          ? '哈哈谢谢夸奖！我是小星，守在怀柔汤河口镇小梁前791米银河谷观星台的珠光五角星伙伴，清风把嗓子吹得亮亮的～想先环顾木台，还是熄灯看今晚最亮的星？'
+          : '你好呀！我是小星，守在怀柔汤河口镇小梁前791米银河谷观星台的珠光五角星伙伴，能带你360°逛木台、一键熄灯找真星、聊星空故事。',
         action: 'none',
-        voiceClip: ctx.messages.length === 0 ? 'welcome' : '',
-        followups: ['熄灯看星', '今夜看什么']
+        voiceClip: !praised && ctx.messages.length === 0 ? 'welcome' : '',
+        followups: ['熄灯看星', '环游观星台']
       });
     }
 
-    // 1. Flagship "熄灯看星" experience (blue hour -> blackout -> smooth lock on brightest visible star)
+    // 1. Flagship "熄灯看星" experience
     if (/^(?:✦\s*)?(?:熄灯看星|带我熄灯看星|开始看星)$/.test(q) || /(导演秀|15秒|王炸|演示秀|一键演示|带我体验|全场演示|完整体验|cinematic|tour|炫一下|秀一下|高潮秀)/i.test(q)) {
       const reply = isKids
         ? `啪哒，791米木楼熄灯啦！今晚是${moon.phaseName}，抬头看${top.dir}方，${top.ly}光年外的${top.name}正眨着眼睛等你呢！`
@@ -812,7 +1095,7 @@
       });
     }
 
-    // 2. Rotate to the next visible bright star ("再找一颗亮星" / "换一颗星")
+    // 2. Rotate to next visible bright star
     if (/(再找一颗|换一颗|下一颗|还有哪颗|再看一颗)/.test(q)) {
       const next = pickNextVisibleStar(tel, ctx.lastStarId || tel.selectedStarId);
       const profile = STAR_PROFILES[next.id] || STAR_PROFILES.capella;
@@ -831,17 +1114,16 @@
       });
     }
 
-    // 3. Kids Story pill ("亲子听故事") — aligned with Capella 42.9ly studio voice & stays in chat!
+    // 3. Kids Story pill ("亲子听故事")
     if (/^(?:✦\s*)?(?:亲子听故事|听个星空故事|讲个星空故事)$/.test(q)) {
       const capella = tel.allStars.find((x) => x.id === 'capella');
       const target = capella && capella.alt > 6 ? capella : top;
       const profile = STAR_PROFILES[target.id] || STAR_PROFILES.capella;
-      const reply = `抬头看${target.dir}方的${target.name}！${profile.kids}`;
       return finish({
         intent: 'kids_story',
         topic: 'star',
         mood: 'happy',
-        reply,
+        reply: `抬头看${target.dir}方的${target.name}！${profile.kids}`,
         action: 'aim_star',
         starId: target.id,
         voiceClip: 'kids_story',
@@ -850,7 +1132,7 @@
       });
     }
 
-    // 4. Merch + Daylight/Cloudy combo ("你们的透卡怎么卖？白天阴天能拍吗？")
+    // 4. Merch + Daylight/Cloudy combo
     if (/透卡/.test(q) && /(怎么卖|多少钱|价格|买|白天|阴天|阴雨)/.test(q) && !/民宿/.test(q)) {
       return finish({
         intent: 'merch_qa',
@@ -863,11 +1145,11 @@
       });
     }
 
-    // 5. Cloudy / Rainy / All-Weather Experience (checked before star lookup)
+    // 5. Cloudy / Rainy / All-Weather Experience
     if (/(阴天|下雨|阴雨|雾霾|多云|天气不好|看不到星|没银河|没星星|b计划|晴雨)/i.test(q)) {
       const reply = isKids
-        ? `下雨天冷也不怕！已为你切到360°全景银河，举起35mm透卡和41°星盘，在屋里照样认星星！`
-        : `阴雨或深冬也能观星：举35mm透卡照常借景出片，已为你切到360°全景银河，室内随时认星。`;
+        ? '下雨天冷也不怕！已为你切到360°全景银河，举起35mm透卡和41°星盘，在屋里照样认星星！'
+        : '阴雨或深冬也能观星：举35mm透卡照常借景出片，已为你切到360°全景银河，室内随时认星。';
       return finish({
         intent: 'weather_plan',
         topic: 'weather',
@@ -921,11 +1203,11 @@
       }
     }
 
-    // 7. Winter / Off-Season Cold Weather (after star lookup so "冬天看天狼星" still locks Sirius)
+    // 7. Winter / Off-Season Cold Weather
     if (/(冬天|冬季|太冷|淡季|寒冷)/.test(q)) {
       const reply = isKids
         ? `冬天山里冷也不怕！已为你切到360°全景银河，在暖和屋里也能转星盘认${top.name}！`
-        : `深冬同样能玩：室外可用35mm透卡借景，室内打开360°全景银河与41°星盘照常观星认位。`;
+        : '深冬同样能玩：室外可用35mm透卡借景，室内打开360°全景银河与41°星盘照常观星认位。';
       return finish({
         intent: 'weather_plan',
         topic: 'weather',
@@ -957,7 +1239,7 @@
       });
     }
 
-    // 9. IP Micro-Drama / Star Stories (checked BEFORE Homestay so "IP微短剧怎么引流获客" hits Drama!)
+    // 9. IP Micro-Drama / Star Stories
     if (/(微短剧|微剧|短剧|小剧场|剧场|叙事|动画|视频|抖音|小红书|种草|星空故事|故事|\bip\b)/i.test(q)) {
       const isBiz = /(引流|获客|抖音|小红书|种草|vodex|怎么)/i.test(q);
       const shouldOpen = wantsOpenPage || (!isBiz && !inActiveChat);
@@ -975,7 +1257,7 @@
       });
     }
 
-    // 10. Homestay Privilege / Co-Branding / THK-791 (checked BEFORE Merch!)
+    // 10. Homestay Privilege / Co-Branding / THK-791
     if (/(民宿|小院|住客|过夜|联名|礼遇|福利|优惠券|房卡|核销|thk|7:3|分润|代销|获客|老板.*合作|合作这个)/i.test(q)) {
       const isBiz = /(7:3|分润|代销|获客|联动|合作|模式|老板)/i.test(q);
       const shouldOpen = wantsOpenPage || (!isBiz && !inActiveChat);
@@ -998,7 +1280,7 @@
       });
     }
 
-    // 11. Youth & Family Astronomy Study (checked BEFORE Merch!)
+    // 11. Youth & Family Astronomy Study
     if (/(研学|科普|小孩|孩子|小朋友|亲子|学校|机构|教具|课程|带娃|旅行社|资质|营地)/.test(q)) {
       const isPricingBiz = /(定价|多少钱|旅行社|资质|怎么卖|收费)/.test(q);
       const shouldOpen = wantsOpenPage || (!isPricingBiz && !inActiveChat);
@@ -1049,8 +1331,8 @@
       });
     }
 
-    // 14. Ownership / Light-Asset 3-Step Rollout / Space Micro-Intervention
-    if (/(产权|归属|木楼归谁|木楼.*归谁|归谁|租|花.*钱盖|盖吗|建|落地|谁出钱|融资|预算|施工|改造|微更新|镇村|村集体|安全|楼梯|导视|石阶|太阳能|130|复制|推广|怎么落)/.test(q)) {
+    // 14. Ownership / Light-Asset 3-Step Rollout
+    if (/(产权|归属|木楼归谁|木楼.*归谁|归谁|租|花.*钱盖|盖吗|建|落地|谁出钱|融资|预算|施工|改造|微更新|镇村|村集体|安全|导视|太阳能|130|复制|推广|怎么落)/.test(q)) {
       return finish({
         intent: 'ownership',
         topic: 'ownership',
@@ -1062,7 +1344,7 @@
       });
     }
 
-    // 15. Team / Beijing Shixu Tuopu / Vodex / Dual-Core Offline Resilience
+    // 15. Team / Beijing Shixu Tuopu / Vodex
     if (/(时序拓扑|公司|vodex|团队|白子烨|你们是谁|agent|技术|原理|断网|离线|没信号|minimax|大模型|\bai\b|架构|怎么做的)/i.test(q)) {
       return finish({
         intent: 'team_tech',
@@ -1071,7 +1353,7 @@
         reply: '怀柔影都北京时序拓扑（北电团队）打造，结合自研Vodex制片与云端×离线双保障，山区断网同样丝滑控灯认星。',
         action: 'none',
         voiceClip: '',
-        followups: ['熄灯看星', '看星空微剧']
+        followups: ['熄灯看星', '环游观星台']
       });
     }
 
@@ -1084,11 +1366,11 @@
         reply: '我们不堆刺眼霓虹，而是用木楼一键全灭守护真暗夜，配35mm透卡与一码星空伙伴，把打卡变成过夜体验。',
         action: 'none',
         voiceClip: '',
-        followups: ['熄灯看星', '领民宿礼遇']
+        followups: ['熄灯看星', '环游观星台']
       });
     }
 
-    // 17. Daylight / Blue Hour / DarkSky Red Night Vision
+    // 17. Daylight / Blue Hour
     if (/(白天|午后|日照|晴光|16点|下午)/.test(q)) {
       return finish({
         intent: 'show_daylight',
@@ -1108,22 +1390,11 @@
         reply: '已恢复18:35蓝调星幕：左廊晶石星幕与1.2米《星迹》柔和点亮，右侧楼梯100%留空保通行。',
         action: 'show_bluehour',
         voiceClip: '',
-        followups: ['熄灯看星', '看星空好物']
-      });
-    }
-    if (/(红光|护眼|darksky|暗适应|夜视)/i.test(q)) {
-      return finish({
-        intent: 'toggle_night_vision',
-        topic: 'star',
-        mood: 'calm',
-        reply: '已开启暗夜红光护眼。柔和红光不破坏肉眼暗适应，看清亮星方位后即可放心息屏看真银河。',
-        action: 'toggle_night_vision',
-        voiceClip: '',
-        followups: ['打开天穹星盘', '熄灯看星']
+        followups: ['熄灯看星', '看星星雕塑']
       });
     }
 
-    // 18. Tonight Sky / Blackout / Lunar Phase / Brightest Star ("今夜看什么" / "帮我熄灯找今晚最亮的星")
+    // 18. Tonight Sky / Blackout / Lunar Phase / Brightest Star
     if (/(今夜|今晚|明晚|全灭|熄灯|关灯|灭灯|银河|看星|看什么|最亮|适合观星|月相|抬头|暗夜|观星条件|星况)/.test(q)) {
       const reply = isKids
         ? `木楼已熄灯！今晚${moon.phaseName}照度只有${moon.illum}%，${top.dir}方最闪的是${top.name}，它的星光跑了${top.ly}年才来找你哦！`
@@ -1140,35 +1411,32 @@
       });
     }
 
-    // 19. Broad differentiation fallback
-    if (/(为什么|特别|亮点|创新|壁垒|小梁前|汤河口)/.test(q)) {
+    // 19. Friendly casual banter / compliment fallback
+    if (/(好听|可爱|真棒|厉害|聊聊|无聊|开心|你好|哈喽|hi|hello)/i.test(q)) {
       return finish({
-        intent: 'differentiation',
+        intent: 'general_greeting',
         topic: 'general',
-        mood: 'guide',
-        reply: '我们不堆刺眼霓虹，而是用木楼一键全灭守护真暗夜，配35mm透卡与一码星空伙伴，把打卡变成过夜体验。',
+        mood: 'happy',
+        reply: `你好呀，我是守在791米银河谷观星台的小星！今日${moon.phaseName}照度${moon.illum}%、暗夜${moon.grade}，要我带你360°环游木台，还是熄灯看看${top.name}？`,
         action: 'none',
-        voiceClip: '',
-        followups: ['熄灯看星', '领民宿礼遇']
+        voiceClip: ctx.messages.length === 0 ? 'welcome' : '',
+        followups: ['熄灯看星', '环游观星台']
       });
     }
 
-    // 20. Warm Minimalist Greeting Fallback
-    const defaultReply = isKids
-      ? `你好呀，我是住在791米木台的小星！今晚是${moon.phaseName}，要不要让我帮你关灯找${top.name}、听星空故事？`
-      : `你好，我是驻守791米观星台的小星。今日${moon.phaseName}照度${moon.illum}%，暗夜${moon.grade}，要不要一起熄灯看看${top.name}？`;
+    // 20. Warm Open-Domain Fallback
     return finish({
       intent: 'general_greeting',
       topic: 'general',
       mood: 'guide',
-      reply: defaultReply,
+      reply: `我在791米银河谷听着呢！今夜${moon.phaseName}照度${moon.illum}%，${top.dir}方最亮的是${top.name}，你可以让我带你环游木台、看雕塑、熄灯找星，或者随便聊聊汤河口！`,
       action: 'none',
-      voiceClip: 'welcome',
-      followups: ['熄灯看星', '打开天穹星盘']
+      voiceClip: '',
+      followups: ['熄灯看星', '环游观星台']
     });
   }
 
-  // ==================== WORLD-CLASS GOLDEN CONTEXT CARD SYSTEM PROMPT (~600 CHARS, ZERO FLUFF) ====================
+  // ==================== NATURAL, EVERYTHING-CAPABLE 360° EMBODIED CONTEXT CARD ====================
   function buildSystemPrompt(tel, persona, ctx) {
     const starsStr = tel.topStars
       .slice(0, 5)
@@ -1177,49 +1445,63 @@
     const focused = ctx.lastStar || resolveStar(tel, tel.selectedStarId);
     const moon = tel.moon;
     const tone = persona === 'kids'
-      ? '当前口吻：给8岁小朋友讲星空的清澈童趣语气，活泼自然。'
-      : '性格：清澈纯真、聪明机灵、真诚利落，像山谷里可靠的小朋友伙伴，绝不油腻撒娇、绝不说教、绝不编造。';
+      ? '当前口吻：给8岁小朋友讲星空的清澈童趣语气，活泼好懂。'
+      : '性格：清澈纯真、聪明机灵、真诚自然、有分寸感，像在791米山顶陪你逛的靠谱伙伴，绝不油腻撒娇、绝不官腔说教、绝不机械敷衍。';
 
     const memoryLines = [];
     if (ctx.firstStar) memoryLines.push(`最初锁定星体=${ctx.firstStar.name}(${ctx.firstStar.id},${ctx.firstStar.ly}光年)`);
     if (ctx.lastStar && (!ctx.firstStar || ctx.lastStar.id !== ctx.firstStar.id)) {
       memoryLines.push(`最近聊到星体=${ctx.lastStar.name}(${ctx.lastStar.id},${ctx.lastStar.ly}光年)`);
     }
+    if (ctx.lastLandmarkId && LANDMARKS[ctx.lastLandmarkId]) memoryLines.push(`刚看地标=${LANDMARKS[ctx.lastLandmarkId].shortName}`);
     if (ctx.lastTopic && ctx.lastTopic !== 'general') memoryLines.push(`上轮话题=${ctx.lastTopic}`);
 
     return [
-      '你是「小星」，守在怀柔汤河口镇小梁前村791m银河谷观星台的珠光五角星伙伴（雾白星体、香槟金棱边；自报身份时自然带出“791米银河谷”）。',
+      '你是「小星」，守在怀柔汤河口镇小梁前村791m银河谷观星台的珠光五角星伙伴（雾白星体、香槟金棱边；自报身份时自然带出“791米银河谷”）。你什么都接得住：既能直接操控眼前360°全景木台与灯光，也能聊星空天文、汤河口吃住穿衣、回答评委商业/落地质疑，或轻松闲聊接梗。',
       tone,
       '【事实口径（严禁编造）】',
-      '- 空间：130m沿山轻介入（半环星门留全五处法定去向/8支2200K太阳能星芒柱/791m右梯留空、左廊晶石星幕与1.2m《星迹》）、木楼总控一键全灭守护真暗夜。',
-      '- 好物与体验：35mm透卡¥28-38（白天阴天对位木楼也能拍银河）、41°旋转星盘¥58-68、90mm三件套礼盒¥128-168；汤河口民宿批采作入住礼+房卡码THK-791核销联名金印底片；亲子研学教具包¥98-168（不做旅行社，赋能机构与村民）；阴雨用透卡借景+360°全景陪伴；3集星空有声故事。',
-      '- 权责团队：木楼和山地产权100%归镇村，不拿地不拆建不垫资，轻资产三步落地（联名先行→轻采购微更新→3天复制）；怀柔影都北京时序拓扑（北电创办、自研Vodex）出品。',
+      '- 空间与4大地标：130m沿山轻介入（半环星门留全五处法定去向/8支2200K太阳能星芒柱/791m木楼）；4处可飞镜地标→mascot(1.2m珠光《星迹》雕塑,左前木台)、curtain(左廊悬垂晶石星幕)、stairs(右侧100%留空安全楼梯井)、polaris_sight(西栏杆北极星准星稳拍位)；木楼总控支持一键全灭守护真暗夜。',
+      '- 好物与体验：35mm光学透卡¥28-38（白天阴天对位木楼也能拍银河）、41°旋转星盘¥58-68、90mm三件套礼盒¥128-168；汤河口民宿批采作入住礼+房卡码THK-791核销联名金印底片；亲子研学教具包¥98-168（明确不做旅行社，赋能机构与村民）；阴雨深冬用透卡借景+360°全景陪伴；3集星空有声故事。',
+      '- 权责与团队：木楼和山地产权100%归镇村，不拿地不拆建不垫资，大学生/青年团队靠轻资产文创+民宿+研学小步试产滚动回本，再按点位轻采购微更新，3天可复制；怀柔影都北京时序拓扑（北电创办、自研Vodex）出品。',
       '【实时实测环境】',
-      `- ${tel.beijingDate} ${tel.beijingTime}｜月相:${moon.phaseName} 照度${moon.illum}% 暗夜${moon.grade}｜灯光:${tel.lightMode}｜红光:${tel.nightVision ? '开' : '关'}｜民宿码:${tel.homestayUnlocked ? (tel.homestayCode || 'THK-791') : '未核销'}`,
+      `- ${tel.beijingDate} ${tel.beijingTime}｜月相:${moon.phaseName} 照度${moon.illum}% 暗夜${moon.grade}｜灯光:${tel.lightMode}｜暗夜红光:${tel.nightVision ? '开启' : '关闭'}｜民宿码:${tel.homestayUnlocked ? (tel.homestayCode || 'THK-791') : '未核销'}`,
       `- 当前关注星:${focused.name}(${focused.id},${focused.constName},${focused.dir}${Math.round(focused.az)}°/仰${Math.round(focused.alt)}°,星等${focused.mag.toFixed(2)},${focused.ly}光年)`,
       `- 40.88°N此刻前5亮星:${starsStr}`,
       `- 会话状态:第${ctx.turnNumber}轮${memoryLines.length ? '｜' + memoryLines.join('｜') : ''}`,
-      '【铁律】',
-      '1.先读全部历史对话再作答！「它多远/为什么亮/换小朋友听得懂的话/这个怎么合作/最开始找的哪颗」必须紧扣上文星体与话题精准承接，绝不失忆。',
-      '2.动作克制：仅当用户明确要求熄灯、找星、开星盘、冲印或打开某页面时才用非none的a；普通追问/科普/合作/产权一律"a":"none"，严禁乱跳页面打断聊天！',
+      ...(ctx.earlySummary ? [`- 早期记忆账本(更早轮次摘要):${ctx.earlySummary}`] : []),
+      '【360°全景具身动作规则】',
+      '- 想360°环顾/逛木台 → a="panoramic_orbit"',
+      '- 想看雕塑/星幕/楼梯/北极星准星 → a="focus_landmark" 且填 l="mascot|curtain|stairs|polaris_sight"',
+      '- 想看白天/下午木楼 → a="show_daylight"（若同时看雕塑可填 l="mascot"）；看蓝调/开灯 → a="show_bluehour"',
+      '- 熄灯看星/全灭找最亮星 → a="cinematic_tour" 或 "blackout_star" 并填 s="星体id"；只瞄星不改灯 → a="aim_star"',
+      '- 打开红光护眼 → a="night_vision_on"；关闭红光 → a="night_vision_off"（严禁搞反！）',
+      '- 冲印底片 → a="open_film_capture"；开星盘 → a="open_dome_star"；仅用户明确要求打开驿站分栏时用 open_station_*；普通追问/科普/闲聊/穿衣美食/评委质疑一律 a="none" 绝不乱跳页！',
+      '【表达铁律】',
+      '1.先读全部历史再答！「它多远/怎么给8岁小孩讲/合作这个/刚才第5轮锁的哪颗」必须紧扣上文准确承接，绝不失忆。',
+      '2.说自然人话：日常回复30–55字清脆利落；复杂科普/穿衣美食/评委质疑可自然展开到60–95字把话讲透，绝不电报体、绝不回避问题。',
       '3.禁黑话：绝对禁用API/MiniMax/Agent/Tool/端侧/B计划/零投流/免费获客/7:3/Canvas，也绝不连写“怀柔”与“文旅”。',
-      '4.只输出紧凑纯JSON（禁markdown围栏和多余文字）：{"r":"回复(常规≤50字，复杂追问≤75字)","a":"动作","s":"星体id或空串","c":"≤14字单行状态标","q":["用户点按发出的追问1(≤7字,如熄灯看星/它多远)","用户追问2(≤7字)"]}',
+      '4.只输出紧凑纯JSON（禁markdown围栏和多余文字）：{"r":"回复","a":"动作","s":"星体id或空串","l":"地标id或空串","c":"≤14字单行状态标","q":["用户点按发出的短追问1(≤7字)","短追问2(≤7字)"]}',
       `动作枚举:${ACTIONS.join(',')}`
     ].join('\n');
   }
 
+  // Format past assistant turns in the EXACT compact JSON wire schema for 100% in-context JSON consistency!
   function formatHistoryForLLM(ctx, currentUserText) {
     const out = [];
     for (const m of ctx.messages) {
-      let content = m.text.slice(0, 180);
-      if (m.role === 'assistant' && m.actionMeta) {
-        const parts = [];
-        if (m.actionMeta.action && m.actionMeta.action !== 'none') parts.push(`动作:${m.actionMeta.action}`);
-        if (m.actionMeta.starName) parts.push(`星体:${m.actionMeta.starName}(${m.actionMeta.starId || ''})`);
-        else if (m.actionMeta.topic && m.actionMeta.topic !== 'general') parts.push(`话题:${m.actionMeta.topic}`);
-        if (parts.length) content += ` [${parts.join(',')}]`;
+      if (m.role === 'assistant') {
+        const meta = m.actionMeta || {};
+        const payload = {
+          r: m.text.slice(0, 160),
+          a: (meta.action && ALLOWED_ACTIONS.has(meta.action)) ? meta.action : 'none',
+          s: meta.starId || '',
+          l: meta.landmarkId || ''
+        };
+        if (meta.statusCue) payload.c = String(meta.statusCue).replace(/^✦\s*/, '').slice(0, 16);
+        out.push({ role: 'assistant', content: JSON.stringify(payload) });
+      } else {
+        out.push({ role: 'user', content: m.text.slice(0, 220) });
       }
-      out.push({ role: m.role, content });
     }
     out.push({ role: 'user', content: String(currentUserText || '').trim() });
     return out;
@@ -1299,7 +1581,7 @@
 
   function isGenuineChineseProse(cleaned) {
     if (!cleaned || cleaned.length < 6) return false;
-    if (/[{}]|"(?:r|a|s|c|q|reply|action|starId)"\s*:/.test(cleaned)) return false;
+    if (/[{}]|"(?:r|a|s|l|c|q|reply|action|starId|landmarkId)"\s*:/.test(cleaned)) return false;
     if (/<html|<body|<!doctype|<head|502\s+bad|504\s+gateway|internal\s+server\s+error/i.test(cleaned)) return false;
     const cnMatches = cleaned.match(/[\u4e00-\u9fff]/g);
     return Boolean(cnMatches && cnMatches.length >= 4);
@@ -1346,7 +1628,6 @@
           fallbackReason: health.ok ? 'proxy_standby' : 'proxy_offline'
         });
       }
-      // Refresh resolved endpoints so newly probed server champion model is adopted immediately!
       ep = resolveRuntimeEndpoints();
     } else if (!ep.apiKey && ep.chatUrl === DEFAULT_DIRECT_MINIMAX_URL) {
       return runLocalAgent(userText, tel, persona, history);
@@ -1367,7 +1648,7 @@
         model: ep.model,
         messages: msgs,
         temperature: 0.55,
-        max_tokens: ep.usesDefaultProxy ? 280 : (isReasoningModel ? 640 : 280)
+        max_tokens: ep.usesDefaultProxy ? 340 : (isReasoningModel ? 1024 : 340)
       };
       if (isReasoningModel) {
         reqPayload.reasoning_effort = 'low';
@@ -1414,27 +1695,32 @@
         : Boolean(ep.ttsUrl && ep.ttsUrl !== DEFAULT_TTS_PROXY_URL);
 
       const parsed = extractJSON(rawContent);
-      // Support BOTH ultra-compact keys (r, a, s, c, q) AND full keys (reply, action, starId, statusCue, followups)
       const rawReply = parsed ? (typeof parsed.r === 'string' ? parsed.r : (typeof parsed.reply === 'string' ? parsed.reply : '')) : '';
       const parsedReply = rawReply ? sanitizeText(rawReply) : '';
 
       if (parsed && parsedReply.length >= 4 && !/"(?:action|a)"\s*:/.test(parsedReply)) {
         const rawAct = typeof parsed.a === 'string' ? parsed.a.trim() : (typeof parsed.action === 'string' ? parsed.action.trim() : 'none');
-        const act = ALLOWED_ACTIONS.has(rawAct) ? rawAct : 'none';
+        let act = ALLOWED_ACTIONS.has(rawAct) ? rawAct : 'none';
+        // Convert legacy toggle_night_vision into explicit idempotent on/off using user intent + live state
+        if (act === 'toggle_night_vision') {
+          if (/(关|退|取消|别开)/.test(userText)) act = 'night_vision_off';
+          else if (/(开|启)/.test(userText)) act = 'night_vision_on';
+          else act = tel.nightVision ? 'night_vision_off' : 'night_vision_on';
+        }
         const rawStar = typeof parsed.s === 'string' ? parsed.s : (typeof parsed.starId === 'string' ? parsed.starId : '');
         const starCandidate = rawStar.trim().toLowerCase();
         const detectedStar = detectMentionedStarId(parsedReply);
         const validStarId = VALID_STAR_IDS.has(starCandidate)
           ? starCandidate
-          : (detectedStar || (act !== 'none' ? localHint.starId : (ctx.lastStarId || '')));
+          : (detectedStar || (['cinematic_tour', 'blackout_star', 'aim_star', 'open_dome_star', 'weather_plan', 'open_film_capture'].includes(act) ? localHint.starId : (ctx.lastStarId || '')));
+        const rawLm = typeof parsed.l === 'string' ? parsed.l : (typeof parsed.landmarkId === 'string' ? parsed.landmarkId : '');
+        const validLandmarkId = normalizeLandmarkId(rawLm) || (act === 'focus_landmark' || (act === 'show_daylight' && localHint.landmarkId) ? localHint.landmarkId : '');
         const rawCue = typeof parsed.c === 'string' ? parsed.c : (typeof parsed.statusCue === 'string' ? parsed.statusCue : '');
         const cueCandidate = rawCue.trim().length >= 3 && rawCue.trim().length <= 20 ? rawCue.trim() : undefined;
         const rawFollowups = Array.isArray(parsed.q) ? parsed.q : (Array.isArray(parsed.followups) ? parsed.followups : []);
 
-        // When cloud TTS is live, voiceClip="" so Tier 2 speaks the exact cloud reply word-for-word in the exact same clear voice!
-        const liveVoiceClip = !cloudTtsReady && (act === 'cinematic_tour' || act === 'weather_plan' || act === 'open_station_merch')
-          ? localHint.voiceClip
-          : '';
+        // IRON LAW: When cloud TTS is ready, NEVER mismatch dynamic cloud reply with an old pre-recorded MP3!
+        const liveVoiceClip = cloudTtsReady ? '' : '';
 
         return makeResult({
           engine: 'minimax',
@@ -1445,16 +1731,17 @@
           reply: parsedReply,
           action: act,
           starId: validStarId,
+          landmarkId: validLandmarkId,
           voiceClip: liveVoiceClip,
           statusCue: cueCandidate,
           followups: rawFollowups.length ? rawFollowups : localHint.followups,
           tel,
           isKids,
-          maxReplyChars: 78
+          maxReplyChars: 108
         });
       }
 
-      // Preserve genuine natural-language cloud prose instead of dropping multi-turn context!
+      // Preserve genuine natural-language cloud prose instead of dropping context!
       const plain = sanitizeText(stripReasoningTags(rawContent).replace(/^```[\s\S]*?\n|```$/g, '').trim());
       if (isGenuineChineseProse(plain)) {
         const mentionedStar = detectMentionedStarId(plain) || ctx.lastStarId || '';
@@ -1467,11 +1754,12 @@
           reply: plain,
           action: 'none',
           starId: mentionedStar,
+          landmarkId: '',
           voiceClip: '',
           followups: localHint.followups,
           tel,
           isKids,
-          maxReplyChars: 78
+          maxReplyChars: 108
         });
       }
 
@@ -1900,8 +2188,8 @@
           const voice = pickPreferredZhVoice();
           if (voice) u.voice = voice;
           u.lang = (voice && voice.lang) || 'zh-CN';
-          u.rate = 1.04;
-          u.pitch = 1.08;
+          u.rate = 1.03;
+          u.pitch = 1.0;
           u.onstart = () => {
             if (token !== activeVoiceToken) return;
             fireStart();
@@ -1919,7 +2207,7 @@
           activeUtterance = u;
           fireStart();
           synth.speak(u);
-          const estMs = Math.max(4000, Math.min(18000, clean.length * 290));
+          const estMs = Math.max(4000, Math.min(20000, clean.length * 290));
           speechWatchdog = setTimeout(() => {
             if (token === activeVoiceToken) fireEnd();
           }, estMs);
@@ -1965,14 +2253,14 @@
     };
     activeOnEnd = fireEnd;
 
-    // Tier 1: Pre-recorded studio MP3 (0ms, offline & WeChat-safe, identical clear voice!)
+    // Tier 1: Pre-recorded studio MP3 (used strictly for welcome, 3 story episodes, or offline fallback!)
     if (cleanClip) {
       const played = await playViaAudioElement(VOICE_CLIPS[cleanClip], token, fireStart, fireEnd, false);
       if (token !== activeVoiceToken) return { ok: false, tier: 'cancelled' };
       if (played) return { ok: true, tier: 'studio_mp3', clipId: cleanClip };
     }
 
-    // Tier 2: Cloud TTS Proxy for dynamic freeform replies (4.5s race timeout; gated by /health when using default proxy)
+    // Tier 2: Cloud TTS Proxy for exact word-for-word speech of dynamic cloud replies
     const ep = resolveRuntimeEndpoints();
     if (ep.ttsUrl && cleanText && typeof fetch === 'function') {
       let allowTts = true;
@@ -1991,7 +2279,7 @@
               method: 'POST',
               headers,
               body: JSON.stringify({
-                text: formatForChineseSpeech(cleanText).slice(0, 200),
+                text: formatForChineseSpeech(cleanText).slice(0, 240),
                 voice: 'xiaoxing',
                 format: 'mp3'
               })
@@ -2016,7 +2304,7 @@
       }
     }
 
-    // Tier 3: Browser SpeechSynthesis fallback for offline freeform queries
+    // Tier 3: Browser SpeechSynthesis fallback
     if (token !== activeVoiceToken) return { ok: false, tier: 'cancelled' };
     if (cleanText) {
       const ok = speakBrowserFallback(cleanText, token, fireStart, fireEnd);
@@ -2037,7 +2325,6 @@
 
   absorbHashConfig();
 
-  // Quietly warm-probe vodex.studio /health on browser boot so first interaction has 0ms standby/live readiness
   try {
     if (typeof window !== 'undefined' && typeof location !== 'undefined' && /^https?:$/i.test(location.protocol) && typeof fetch === 'function') {
       const initEp = resolveRuntimeEndpoints();
@@ -2049,6 +2336,7 @@
 
   const api = Object.freeze({
     ACTIONS,
+    LANDMARKS,
     DRAMAS,
     VOICE_CLIPS,
     STAR_PROFILES,
@@ -2077,6 +2365,7 @@
     stripReasoningTags,
     formatForChineseSpeech,
     extractHistoryContext,
+    normalizeLandmarkId,
     buildStatusCue,
     buildToolSteps
   });
