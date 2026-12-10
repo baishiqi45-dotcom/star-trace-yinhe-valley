@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-7';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-8';
 const NETWORK_TIMEOUT_MS = 2500;
 let upgradeNavigated = false;
 
@@ -30,6 +30,8 @@ const STATIC_MEDIA_ASSETS = [
 const VOICE_ASSETS = [
   './assets/voice/welcome.mp3',
   './assets/voice/blackout_star.mp3',
+  './assets/voice/orbit_tour.mp3',
+  './assets/voice/daylight_deck.mp3',
   './assets/voice/tonight_sky.mp3',
   './assets/voice/kids_story.mp3',
   './assets/voice/weather_rain.mp3',

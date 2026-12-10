@@ -120,10 +120,12 @@
     return aliasMap[s] || '';
   }
 
-  // Expressive pre-rendered studio voice clips (used ONLY for welcome, 3 story episodes, and offline fallback!)
+  // Expressive pre-rendered studio voice clips (used ONLY for welcome, 3 story episodes, 3 stage preset chips, and offline fallback!)
   const VOICE_CLIPS = Object.freeze({
     welcome: './assets/voice/welcome.mp3',
     blackout_star: './assets/voice/blackout_star.mp3',
+    orbit_tour: './assets/voice/orbit_tour.mp3',
+    daylight_deck: './assets/voice/daylight_deck.mp3',
     tonight_sky: './assets/voice/tonight_sky.mp3',
     kids_story: './assets/voice/kids_story.mp3',
     weather_rain: './assets/voice/weather_rain.mp3',
@@ -874,6 +876,10 @@
         action: cleanAction,
         starId: finalStarId || (VALID_STAR_IDS.has(starId) ? starId : ''),
         starName: finalStarId ? resolvedStar.name : (VALID_STAR_IDS.has(starId) ? resolveStar(tel, starId).name : ''),
+        starDir: finalStarId ? resolvedStar.dir : (VALID_STAR_IDS.has(starId) ? resolveStar(tel, starId).dir : ''),
+        starAlt: finalStarId ? Math.round(resolvedStar.alt) : (VALID_STAR_IDS.has(starId) ? Math.round(resolveStar(tel, starId).alt) : null),
+        starAz: finalStarId ? Math.round(resolvedStar.az) : (VALID_STAR_IDS.has(starId) ? Math.round(resolveStar(tel, starId).az) : null),
+        starLy: finalStarId ? resolvedStar.ly : (VALID_STAR_IDS.has(starId) ? resolveStar(tel, starId).ly : ''),
         landmarkId: finalLandmarkId,
         landmarkName: lmObj ? lmObj.name : '',
         statusCue: finalCue,
@@ -934,10 +940,10 @@
         intent: 'panoramic_orbit',
         topic: 'landmark',
         mood: 'casting',
-        reply: '好呀，这就带你360°慢慢环顾791米木台！左廊挂着晶石星幕和1.2米《星迹》雕塑，右侧敞开楼梯通向130米星芒石阶，随时触屏就能停下细看。',
+        reply: '好呀，我带你从木台中央慢慢环顾一周！左前方是珠光星迹雕塑和悬垂晶石星幕，右侧楼梯井留空保通行，抬眼就是整片燕山星海。',
         action: 'panoramic_orbit',
-        voiceClip: '',
-        followups: ['看星星雕塑', '熄灯看星']
+        voiceClip: 'orbit_tour',
+        followups: ['看看星星雕塑', '熄灯看星']
       });
     }
 
@@ -948,10 +954,10 @@
         topic: 'landmark',
         mood: 'calm',
         landmarkId: 'mascot',
-        reply: '已为你切到16:00夏日晴光！白天的燕山木台同样清朗，左前实心木台立着1.2米珠光《星迹》雕塑，举起35mm光学透卡对准轮廓就能拍出银河大片。',
+        reply: '已经切到午后四点的夏日晴光啦！你看左前方的珠光星迹雕塑在自然光里温润不突兀，白天拿透卡对准木楼，照样能拍出银河大片。',
         action: 'show_daylight',
-        voiceClip: '',
-        followups: ['熄灯看星', '环游观星台']
+        voiceClip: 'daylight_deck',
+        followups: ['熄灯看星', '冲印此刻底片']
       });
     }
 
@@ -1658,10 +1664,108 @@
     }
   }
 
-  async function ask(userText, rawTelemetry, history = [], persona = 'visitor') {
+  // 0ms stage instant fast-path strictly for the 3 opening signature preset chips (NEVER intercepts typed/spoken queries!)
+  function matchStagePresetChip(userText, tel, isKids) {
+    const q = String(userText || '').trim();
+    if (!q) return null;
+    const top = tel.topStars[0];
+    const moon = tel.moon;
+
+    // 1. ✦ 熄灯看星
+    if (/^(?:✦\s*)?(?:熄灯看星|一键全灭看星|一键全灭找最亮星)$/i.test(q)) {
+      const reply = `灯光已经悄悄熄灭啦！今晚是极适合观星的${moon.phaseName}（照度${moon.illum}%），抬头看这片纯净银河，已把镜头对准${top.dir}方最亮的${top.name}（仰角${Math.round(top.alt)}°）。`;
+      return {
+        ...makeResult({
+          engine: 'preset',
+          model: 'stage-instant-v5',
+          fallbackReason: '',
+          latencyMs: 0,
+          intent: 'cinematic_tour',
+          topic: 'star',
+          mood: 'casting',
+          reply,
+          action: 'cinematic_tour',
+          starId: top.id,
+          voiceClip: 'blackout_star',
+          followups: ['它离我们多远', '环游观星台'],
+          tel,
+          isKids,
+          maxReplyChars: 108
+        }),
+        presetFastPath: true
+      };
+    }
+
+    // 2. 环游观星台
+    if (/^(?:环游观星台|带我\s*360\s*度?环顾一圈观星台吧?|360°?\s*环游观星台)$/i.test(q)) {
+      return {
+        ...makeResult({
+          engine: 'preset',
+          model: 'stage-instant-v5',
+          fallbackReason: '',
+          latencyMs: 0,
+          intent: 'panoramic_orbit',
+          topic: 'landmark',
+          mood: 'casting',
+          reply: '好呀，我带你从木台中央慢慢环顾一周！左前方是珠光星迹雕塑和悬垂晶石星幕，右侧楼梯井留空保通行，抬眼就是整片燕山星海。',
+          action: 'panoramic_orbit',
+          voiceClip: 'orbit_tour',
+          followups: ['看看星星雕塑', '熄灯看星'],
+          tel,
+          isKids,
+          maxReplyChars: 108
+        }),
+        presetFastPath: true
+      };
+    }
+
+    // 3. 看白天木楼
+    if (/^(?:看白天木楼|现在切到白天下午看看木楼长啥样|看看白天木楼)$/i.test(q)) {
+      return {
+        ...makeResult({
+          engine: 'preset',
+          model: 'stage-instant-v5',
+          fallbackReason: '',
+          latencyMs: 0,
+          intent: 'show_daylight',
+          topic: 'landmark',
+          mood: 'calm',
+          reply: '已经切到午后四点的夏日晴光啦！你看左前方的珠光星迹雕塑在自然光里温润不突兀，白天拿透卡对准木楼，照样能拍出银河大片。',
+          action: 'show_daylight',
+          landmarkId: 'mascot',
+          voiceClip: 'daylight_deck',
+          followups: ['熄灯看星', '冲印此刻底片'],
+          tel,
+          isKids,
+          maxReplyChars: 108
+        }),
+        presetFastPath: true
+      };
+    }
+
+    return null;
+  }
+
+  async function ask(userText, rawTelemetry, history = [], persona = 'visitor', options = {}) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const tel = normalizeTelemetry(rawTelemetry);
     const isKids = persona === 'kids';
+
+    // 0ms stage instant channel ONLY when explicitly triggered by the 3 opening signature preset chips
+    if (options && options.isPresetChip === true) {
+      const presetHit = matchStagePresetChip(userText, tel, isKids);
+      if (presetHit) {
+        // Warm proxy health cache in the background so Turn-2 free-form follow-up skips health latency too
+        try {
+          const epBg = resolveRuntimeEndpoints();
+          if (epBg.usesDefaultProxy && typeof fetch === 'function') {
+            probeProxyHealth(false).catch(() => {});
+          }
+        } catch (_) {}
+        return presetHit;
+      }
+    }
+
     const ctx = extractHistoryContext(history, userText, tel);
     let ep = resolveRuntimeEndpoints();
 

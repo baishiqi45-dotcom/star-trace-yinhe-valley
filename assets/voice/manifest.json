@@ -1,5 +1,5 @@
 {
-  "version": "3.0.0",
+  "version": "3.1.0",
   "character": "小星 · 银河谷 791m 观星台伙伴",
   "engine": "MiniMax Cloud Speech via vodex.studio/api/star-trace/tts (native pitch=0 unified voice_id=Chinese (Mandarin)_Warm_Bestie, 24kHz mono mastered)",
   "voiceId": "Chinese (Mandarin)_Warm_Bestie",
@@ -11,10 +11,10 @@
     "channels": 1,
     "loudnessTarget": "-16 LUFS / -1.5 dBTP"
   },
-  "count": 10,
-  "totalDuration": 114.19,
-  "totalBytes": 687512,
-  "totalKB": 671.4,
+  "count": 12,
+  "totalDuration": 138.91,
+  "totalBytes": 836304,
+  "totalKB": 816.7,
   "clips": [
     {
       "id": "welcome",
@@ -125,6 +125,28 @@
       "lufs": -16.6,
       "truePeak": -2.0,
       "text": "小朋友，把四十一度星盘转到今晚的时间，面向正北抬起四个拳头的高度——那颗一动不动守在木台西侧的亮星就是北极星，整座山谷的星轨，都在围着它轻轻旋转。"
+    },
+    {
+      "id": "orbit_tour",
+      "file": "orbit_tour.mp3",
+      "url": "./assets/voice/orbit_tour.mp3",
+      "scene": "环游观星台 · 360° 全景缓摇",
+      "duration": 12.29,
+      "bytes": 73964,
+      "lufs": -16.4,
+      "truePeak": -2.0,
+      "text": "好呀，我带你从木台中央慢慢环顾一周！左前方是珠光星迹雕塑和悬垂晶石星幕，右侧楼梯井留空保通行，抬眼就是整片燕山星海。"
+    },
+    {
+      "id": "daylight_deck",
+      "file": "daylight_deck.mp3",
+      "url": "./assets/voice/daylight_deck.mp3",
+      "scene": "看白天木楼 · 16:00 夏日晴光",
+      "duration": 12.43,
+      "bytes": 74828,
+      "lufs": -16.4,
+      "truePeak": -2.5,
+      "text": "已经切到午后四点的夏日晴光啦！你看左前方的珠光星迹雕塑在自然光里温润不突兀，白天拿透卡对准木楼，照样能拍出银河大片。"
     }
   ],
   "byId": {
@@ -237,6 +259,28 @@
       "lufs": -16.6,
       "truePeak": -2.0,
       "text": "小朋友，把四十一度星盘转到今晚的时间，面向正北抬起四个拳头的高度——那颗一动不动守在木台西侧的亮星就是北极星，整座山谷的星轨，都在围着它轻轻旋转。"
+    },
+    "orbit_tour": {
+      "id": "orbit_tour",
+      "file": "orbit_tour.mp3",
+      "url": "./assets/voice/orbit_tour.mp3",
+      "scene": "环游观星台 · 360° 全景缓摇",
+      "duration": 12.29,
+      "bytes": 73964,
+      "lufs": -16.4,
+      "truePeak": -2.0,
+      "text": "好呀，我带你从木台中央慢慢环顾一周！左前方是珠光星迹雕塑和悬垂晶石星幕，右侧楼梯井留空保通行，抬眼就是整片燕山星海。"
+    },
+    "daylight_deck": {
+      "id": "daylight_deck",
+      "file": "daylight_deck.mp3",
+      "url": "./assets/voice/daylight_deck.mp3",
+      "scene": "看白天木楼 · 16:00 夏日晴光",
+      "duration": 12.43,
+      "bytes": 74828,
+      "lufs": -16.4,
+      "truePeak": -2.5,
+      "text": "已经切到午后四点的夏日晴光啦！你看左前方的珠光星迹雕塑在自然光里温润不突兀，白天拿透卡对准木楼，照样能拍出银河大片。"
     }
   }
 }

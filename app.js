@@ -1830,7 +1830,7 @@
         setVoiceInputUI('idle');
         const clean = (txt || '').trim();
         if (clean) {
-          askXiaoXing(clean);
+          askXiaoXing(clean, { isPresetChip: false });
         } else {
           toast('没听清刚才那句话，再说一次或直接打字吧', 2500);
         }
@@ -1983,7 +1983,7 @@
       b.textContent = `${fq} ›`;
       b.addEventListener('click', () => {
         unlockAgentAudio();
-        askXiaoXing(fq);
+        askXiaoXing(fq, { isPresetChip: false });
       });
       frow.appendChild(b);
     });
@@ -2289,12 +2289,14 @@
     syncStagePresets();
   }
 
-  async function askXiaoXing(rawText) {
+  async function askXiaoXing(rawText, opts = {}) {
     const text = (rawText || '').trim();
     if (!text || state.agentBusy || !Agent) return;
+    const isPresetChip = Boolean(opts && opts.isPresetChip);
     cancelVoiceInput();
     stopAgentVoice();
-    unlockAgentAudio();
+    // Skip SILENT_WAV unlock when preset chip will immediately play a 0ms local MP3 in the same user gesture!
+    if (!isPresetChip || !state.agentVoice) unlockAgentAudio();
     cancelPendingSheetAction();
     const myTurn = ++agentTurnSeq;
     if (!state.agentOpen) openAgentDock(false, true);
@@ -2302,7 +2304,7 @@
     const sendBtn = document.getElementById('btn-agent-send');
     state.agentBusy = true;
     if (sendBtn) sendBtn.disabled = true;
-    setAgentMood('thinking');
+    if (!isPresetChip) setAgentMood('thinking');
     dismissHint();
 
     // Snapshot full prior 30-turn (60-item) memory BEFORE pushing current user turn (avoids duplicate trailing user msg!)
@@ -2314,27 +2316,32 @@
     }
     saveAgentContext();
 
-    // Instant gentle breathing thinking bubble — replaced seamlessly in-place at 0ms when reply arrives!
+    // For free-form cloud turns, show gentle breathing thinking bubble; for 0ms preset stage chips, land reply directly with zero flicker!
     const box = document.getElementById('agent-messages');
-    const pendingWrap = document.createElement('div');
-    pendingWrap.className = 'amsg assistant is-pending';
-    pendingWrap.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在想 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
-    if (box) box.appendChild(pendingWrap);
-    scrollAgentToBottom();
+    let pendingWrap = null;
+    if (!isPresetChip) {
+      pendingWrap = document.createElement('div');
+      pendingWrap.className = 'amsg assistant is-pending';
+      pendingWrap.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在想 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
+      if (box) box.appendChild(pendingWrap);
+      scrollAgentToBottom();
+    }
 
     try {
       const telemetry = buildTelemetry();
-      const res = await Agent.ask(text, telemetry, priorHistory, state.agentPersona);
+      const res = await Agent.ask(text, telemetry, priorHistory, state.agentPersona, { isPresetChip });
 
       const nextMood = res.mood || (res.action && res.action !== 'none' ? 'casting' : 'happy');
       setAgentMood(nextMood, nextMood === 'casting' ? 3800 : 2600);
 
-      settlePendingMessage(pendingWrap, res.reply, {
+      const replyOpts = {
         statusCue: res.statusCue,
         actionLabel: res.actionLabel,
         followups: res.followups,
         voiceClip: res.voiceClip || ''
-      });
+      };
+      if (pendingWrap) settlePendingMessage(pendingWrap, res.reply, replyOpts);
+      else appendAgentMessage('assistant', res.reply, replyOpts);
 
       const resolvedStar = res.starId ? SE.stars.find((s) => s.id === res.starId) : null;
       const landmarkId = res.landmarkId || (res.actionMeta && res.actionMeta.landmarkId) || '';
@@ -2403,7 +2410,9 @@
       }
     } catch (_) {
       setAgentMood('idle');
-      settlePendingMessage(pendingWrap, '山谷夜风轻吹，我还在 791 米木台上陪着你，随时可以继续问我。');
+      const fallbackTxt = '山谷夜风轻吹，我还在 791 米木台上陪着你，随时可以继续问我。';
+      if (pendingWrap) settlePendingMessage(pendingWrap, fallbackTxt);
+      else appendAgentMessage('assistant', fallbackTxt);
     } finally {
       state.agentBusy = false;
       if (sendBtn) sendBtn.disabled = false;
@@ -2922,13 +2931,12 @@
       document.getElementById('mm-config-modal').hidden = true;
       toast('已清除本机密钥，切回离线内核');
     });
-    document.querySelectorAll('.agent-chip').forEach((chip) => {
+    document.querySelectorAll('#agent-chips .agent-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
-        unlockAgentAudio();
         if (typeof chip.scrollIntoView === 'function') {
           chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
         }
-        askXiaoXing(chip.dataset.ask);
+        askXiaoXing(chip.dataset.ask, { isPresetChip: true });
       });
     });
     document.getElementById('agent-form').addEventListener('submit', (e) => {
@@ -2938,7 +2946,7 @@
       const v = inp.value.trim();
       if (!v) return;
       inp.value = '';
-      askXiaoXing(v);
+      askXiaoXing(v, { isPresetChip: false });
     });
 
     // V5 Starlight Station Bindings
@@ -3184,8 +3192,8 @@
       const triggerSafeUpgradeReload = () => {
         if (!hadController || swReloadScheduled) return;
         try {
-          if (sessionStorage.getItem('st_sw_reloaded_v7') === '1') return;
-          sessionStorage.setItem('st_sw_reloaded_v7', '1');
+          if (sessionStorage.getItem('st_sw_reloaded_v8') === '1') return;
+          sessionStorage.setItem('st_sw_reloaded_v8', '1');
         } catch (_) {
           return;
         }
