@@ -1,4 +1,4 @@
-const CACHE_NAME = 'star-trace-yinhe-v5-finals-3';
+const CACHE_NAME = 'star-trace-yinhe-v5-finals-4';
 const NETWORK_TIMEOUT_MS = 2500;
 
 const APP_SHELL_ASSETS = [
@@ -152,7 +152,6 @@ async function cacheFirst(request, url) {
     return rangeHeader ? buildRangeResponse(cached, rangeHeader) : cached;
   }
   try {
-    // For Range audio requests, fetch full 200 copy so we can safely cache it and slice 206 cleanly
     const netReq = rangeHeader && isAudioRequest(url) ? new Request(request.url, { method: 'GET' }) : request;
     const res = await fetch(netReq);
     if (res && res.status === 200 && res.type !== 'opaque') {
@@ -174,9 +173,9 @@ self.addEventListener('install', (e) => {
         )
       );
       await cache.addAll(STATIC_MEDIA_ASSETS);
-      // Warm-cache all 10 studio voice MP3 clips resiliently (never blocks install)
+      // Fetch fresh studio voice MP3s with no-cache so updated voice clips replace old HTTP cache
       await Promise.allSettled(
-        VOICE_ASSETS.map((url) => cache.add(url).catch(() => {}))
+        VOICE_ASSETS.map((url) => cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {}))
       );
     }).then(() => self.skipWaiting())
   );

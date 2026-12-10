@@ -804,6 +804,23 @@ body.night-vision .agent-dock { background: rgba(16, 5, 7, 0.92); }
 .amsg.assistant .amsg-bubble {
   background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 248, 232, 0.13); color: var(--text);
   border-bottom-left-radius: 5px;
+  transition: border-color 0.28s ease, background 0.28s ease, opacity 0.22s ease;
+}
+.amsg.is-pending .amsg-bubble {
+  border-color: rgba(232, 190, 116, 0.34);
+  background: rgba(232, 190, 116, 0.06);
+  animation: pendingBreath 1.8s ease-in-out infinite;
+}
+.amsg.is-settled .amsg-bubble {
+  animation: settleGlow 0.36s ease;
+}
+@keyframes pendingBreath {
+  0%, 100% { border-color: rgba(232, 190, 116, 0.24); }
+  50%      { border-color: rgba(248, 223, 165, 0.48); }
+}
+@keyframes settleGlow {
+  0%   { border-color: rgba(248, 223, 165, 0.48); }
+  100% { border-color: rgba(255, 248, 232, 0.13); }
 }
 .amsg-thinking {
   display: inline-flex; align-items: center; gap: 7px;

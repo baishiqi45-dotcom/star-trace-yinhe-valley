@@ -1,7 +1,8 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "character": "小星 · 银河谷 791m 观星台伙伴",
-  "engine": "VoxCPM2 (Apple Silicon MLX, 48kHz native -> 24kHz mono MP3 mastered)",
+  "engine": "MiniMax Cloud Speech via vodex.studio/api/star-trace/tts (unified voice_id=Chinese (Mandarin)_Crisp_Girl, 24kHz mono mastered)",
+  "voiceId": "Chinese (Mandarin)_Crisp_Girl",
   "format": {
     "codec": "mp3",
     "bitrate": "48k",
@@ -10,19 +11,19 @@
     "loudnessTarget": "-16 LUFS / -1.5 dBTP"
   },
   "count": 10,
-  "totalDuration": 116.59,
-  "totalBytes": 701912,
-  "totalKB": 685.5,
+  "totalDuration": 122.48,
+  "totalBytes": 737192,
+  "totalKB": 719.9,
   "clips": [
     {
       "id": "welcome",
       "file": "welcome.mp3",
       "url": "./assets/voice/welcome.mp3",
       "scene": "开场问候",
-      "duration": 7.22,
-      "bytes": 43580,
-      "lufs": -16.4,
-      "truePeak": -3.9,
+      "duration": 8.74,
+      "bytes": 52652,
+      "lufs": -16.5,
+      "truePeak": -1.9,
       "text": "你好呀，我是守在七百九十一米观星台的小星。想看我为你关掉灯光、找一颗今晚最亮的星吗？"
     },
     {
@@ -30,10 +31,10 @@
       "file": "blackout_star.mp3",
       "url": "./assets/voice/blackout_star.mp3",
       "scene": "熄灯看星 · 舞台高潮",
-      "duration": 10.06,
-      "bytes": 60572,
+      "duration": 10.54,
+      "bytes": 63452,
       "lufs": -16.4,
-      "truePeak": -2.5,
+      "truePeak": -1.9,
       "text": "灯光已经悄悄熄灭啦！今晚是极适合观星的蛾眉月，抬头看头顶这片纯净银河，我已经帮你把镜头对准最亮的星咯。"
     },
     {
@@ -41,10 +42,10 @@
       "file": "tonight_sky.mp3",
       "url": "./assets/voice/tonight_sky.mp3",
       "scene": "今夜看什么",
-      "duration": 12.0,
-      "bytes": 72236,
-      "lufs": -15.8,
-      "truePeak": -1.6,
+      "duration": 11.98,
+      "bytes": 72092,
+      "lufs": -16.6,
+      "truePeak": -1.8,
       "text": "今晚汤河口月光很轻，暗夜条件极佳。现在面向西北抬头望，那颗清亮闪烁的就是织女星，东北方还有金黄色的五车二在等你哦。"
     },
     {
@@ -52,10 +53,10 @@
       "file": "kids_story.mp3",
       "url": "./assets/voice/kids_story.mp3",
       "scene": "亲子听故事",
-      "duration": 12.07,
-      "bytes": 72668,
-      "lufs": -16.1,
-      "truePeak": -1.5,
+      "duration": 13.08,
+      "bytes": 78716,
+      "lufs": -16.6,
+      "truePeak": -1.1,
       "text": "小朋友你好呀！你知道吗，东北方那颗金黄色的大星星叫五车二，它的光走了四十二点九年，刚好今晚落进小梁前山谷，来和你打招呼啦！"
     },
     {
@@ -63,10 +64,10 @@
       "file": "weather_rain.mp3",
       "url": "./assets/voice/weather_rain.mp3",
       "scene": "阴雨/白天陪伴",
-      "duration": 10.75,
-      "bytes": 64748,
-      "lufs": -16.4,
-      "truePeak": -2.2,
+      "duration": 11.59,
+      "bytes": 69788,
+      "lufs": -16.6,
+      "truePeak": -1.7,
       "text": "别遗憾呀，阴雨或白天我也能把七百九十一米的全景银河带到你掌心，用透卡对准眼前木楼，照样能拍出电影感星河。"
     },
     {
@@ -74,10 +75,10 @@
       "file": "homestay_gift.mp3",
       "url": "./assets/voice/homestay_gift.mp3",
       "scene": "民宿礼遇 THK-791 核销",
-      "duration": 7.66,
-      "bytes": 46172,
+      "duration": 8.59,
+      "bytes": 51788,
       "lufs": -16.5,
-      "truePeak": -5.3,
+      "truePeak": -1.7,
       "text": "欢迎入住汤河口联名小院！专属金印底片边框已经为你点亮，快拍一张今晚的星光纪念照吧。"
     },
     {
@@ -85,10 +86,10 @@
       "file": "merch_guide.mp3",
       "url": "./assets/voice/merch_guide.mp3",
       "scene": "星空好物引导",
-      "duration": 9.02,
-      "bytes": 54380,
-      "lufs": -16.4,
-      "truePeak": -1.9,
+      "duration": 10.99,
+      "bytes": 66188,
+      "lufs": -16.9,
+      "truePeak": -1.6,
       "text": "三十五毫米光学透卡、北纬四十一度旋转星盘，还有我的九十毫米珠光小摆件，扫同一枚码，把银河带回家。"
     },
     {
@@ -96,10 +97,10 @@
       "file": "drama_ep01.mp3",
       "url": "./assets/voice/drama_ep01.mp3",
       "scene": "星空故事 01《42.9 光年外的五车二》",
-      "duration": 15.43,
-      "bytes": 92828,
+      "duration": 17.23,
+      "bytes": 103628,
       "lufs": -16.5,
-      "truePeak": -2.8,
+      "truePeak": -1.6,
       "text": "你看东北山脊上方那颗金黄色的星，它叫五车二。它出发的时候，你或许还没来到这个世界；走了整整四十二点九年，刚好今晚落进小梁前七百九十一米的木栏杆上，和你打了个照面。"
     },
     {
@@ -107,10 +108,10 @@
       "file": "drama_ep02.mp3",
       "url": "./assets/voice/drama_ep02.mp3",
       "scene": "星空故事 02《小梁前熄灭的最后一盏灯》",
-      "duration": 17.33,
-      "bytes": 104204,
-      "lufs": -16.5,
-      "truePeak": -1.9,
+      "duration": 15.05,
+      "bytes": 90524,
+      "lufs": -16.6,
+      "truePeak": -1.6,
       "text": "山谷里最温柔的仪式，不是点亮一万盏霓虹，而是为你按下「一键全灭」。当最后一点暖光轻轻退场，整条燕山银河就会从头顶倾泻下来，安静得只听见风和星光。"
     },
     {
@@ -118,10 +119,10 @@
       "file": "drama_ep03.mp3",
       "url": "./assets/voice/drama_ep03.mp3",
       "scene": "星空故事 03《冬天里不迷路的北极星》",
-      "duration": 15.05,
-      "bytes": 90524,
-      "lufs": -16.3,
-      "truePeak": -1.7,
+      "duration": 14.69,
+      "bytes": 88364,
+      "lufs": -16.5,
+      "truePeak": -1.8,
       "text": "小朋友，把四十一度星盘转到今晚的时间，面向正北抬起四个拳头的高度——那颗一动不动守在木台西侧的亮星就是北极星，整座山谷的星轨，都在围着它轻轻旋转。"
     }
   ],
@@ -131,10 +132,10 @@
       "file": "welcome.mp3",
       "url": "./assets/voice/welcome.mp3",
       "scene": "开场问候",
-      "duration": 7.22,
-      "bytes": 43580,
-      "lufs": -16.4,
-      "truePeak": -3.9,
+      "duration": 8.74,
+      "bytes": 52652,
+      "lufs": -16.5,
+      "truePeak": -1.9,
       "text": "你好呀，我是守在七百九十一米观星台的小星。想看我为你关掉灯光、找一颗今晚最亮的星吗？"
     },
     "blackout_star": {
@@ -142,10 +143,10 @@
       "file": "blackout_star.mp3",
       "url": "./assets/voice/blackout_star.mp3",
       "scene": "熄灯看星 · 舞台高潮",
-      "duration": 10.06,
-      "bytes": 60572,
+      "duration": 10.54,
+      "bytes": 63452,
       "lufs": -16.4,
-      "truePeak": -2.5,
+      "truePeak": -1.9,
       "text": "灯光已经悄悄熄灭啦！今晚是极适合观星的蛾眉月，抬头看头顶这片纯净银河，我已经帮你把镜头对准最亮的星咯。"
     },
     "tonight_sky": {
@@ -153,10 +154,10 @@
       "file": "tonight_sky.mp3",
       "url": "./assets/voice/tonight_sky.mp3",
       "scene": "今夜看什么",
-      "duration": 12.0,
-      "bytes": 72236,
-      "lufs": -15.8,
-      "truePeak": -1.6,
+      "duration": 11.98,
+      "bytes": 72092,
+      "lufs": -16.6,
+      "truePeak": -1.8,
       "text": "今晚汤河口月光很轻，暗夜条件极佳。现在面向西北抬头望，那颗清亮闪烁的就是织女星，东北方还有金黄色的五车二在等你哦。"
     },
     "kids_story": {
@@ -164,10 +165,10 @@
       "file": "kids_story.mp3",
       "url": "./assets/voice/kids_story.mp3",
       "scene": "亲子听故事",
-      "duration": 12.07,
-      "bytes": 72668,
-      "lufs": -16.1,
-      "truePeak": -1.5,
+      "duration": 13.08,
+      "bytes": 78716,
+      "lufs": -16.6,
+      "truePeak": -1.1,
       "text": "小朋友你好呀！你知道吗，东北方那颗金黄色的大星星叫五车二，它的光走了四十二点九年，刚好今晚落进小梁前山谷，来和你打招呼啦！"
     },
     "weather_rain": {
@@ -175,10 +176,10 @@
       "file": "weather_rain.mp3",
       "url": "./assets/voice/weather_rain.mp3",
       "scene": "阴雨/白天陪伴",
-      "duration": 10.75,
-      "bytes": 64748,
-      "lufs": -16.4,
-      "truePeak": -2.2,
+      "duration": 11.59,
+      "bytes": 69788,
+      "lufs": -16.6,
+      "truePeak": -1.7,
       "text": "别遗憾呀，阴雨或白天我也能把七百九十一米的全景银河带到你掌心，用透卡对准眼前木楼，照样能拍出电影感星河。"
     },
     "homestay_gift": {
@@ -186,10 +187,10 @@
       "file": "homestay_gift.mp3",
       "url": "./assets/voice/homestay_gift.mp3",
       "scene": "民宿礼遇 THK-791 核销",
-      "duration": 7.66,
-      "bytes": 46172,
+      "duration": 8.59,
+      "bytes": 51788,
       "lufs": -16.5,
-      "truePeak": -5.3,
+      "truePeak": -1.7,
       "text": "欢迎入住汤河口联名小院！专属金印底片边框已经为你点亮，快拍一张今晚的星光纪念照吧。"
     },
     "merch_guide": {
@@ -197,10 +198,10 @@
       "file": "merch_guide.mp3",
       "url": "./assets/voice/merch_guide.mp3",
       "scene": "星空好物引导",
-      "duration": 9.02,
-      "bytes": 54380,
-      "lufs": -16.4,
-      "truePeak": -1.9,
+      "duration": 10.99,
+      "bytes": 66188,
+      "lufs": -16.9,
+      "truePeak": -1.6,
       "text": "三十五毫米光学透卡、北纬四十一度旋转星盘，还有我的九十毫米珠光小摆件，扫同一枚码，把银河带回家。"
     },
     "drama_ep01": {
@@ -208,10 +209,10 @@
       "file": "drama_ep01.mp3",
       "url": "./assets/voice/drama_ep01.mp3",
       "scene": "星空故事 01《42.9 光年外的五车二》",
-      "duration": 15.43,
-      "bytes": 92828,
+      "duration": 17.23,
+      "bytes": 103628,
       "lufs": -16.5,
-      "truePeak": -2.8,
+      "truePeak": -1.6,
       "text": "你看东北山脊上方那颗金黄色的星，它叫五车二。它出发的时候，你或许还没来到这个世界；走了整整四十二点九年，刚好今晚落进小梁前七百九十一米的木栏杆上，和你打了个照面。"
     },
     "drama_ep02": {
@@ -219,10 +220,10 @@
       "file": "drama_ep02.mp3",
       "url": "./assets/voice/drama_ep02.mp3",
       "scene": "星空故事 02《小梁前熄灭的最后一盏灯》",
-      "duration": 17.33,
-      "bytes": 104204,
-      "lufs": -16.5,
-      "truePeak": -1.9,
+      "duration": 15.05,
+      "bytes": 90524,
+      "lufs": -16.6,
+      "truePeak": -1.6,
       "text": "山谷里最温柔的仪式，不是点亮一万盏霓虹，而是为你按下「一键全灭」。当最后一点暖光轻轻退场，整条燕山银河就会从头顶倾泻下来，安静得只听见风和星光。"
     },
     "drama_ep03": {
@@ -230,10 +231,10 @@
       "file": "drama_ep03.mp3",
       "url": "./assets/voice/drama_ep03.mp3",
       "scene": "星空故事 03《冬天里不迷路的北极星》",
-      "duration": 15.05,
-      "bytes": 90524,
-      "lufs": -16.3,
-      "truePeak": -1.7,
+      "duration": 14.69,
+      "bytes": 88364,
+      "lufs": -16.5,
+      "truePeak": -1.8,
       "text": "小朋友，把四十一度星盘转到今晚的时间，面向正北抬起四个拳头的高度——那颗一动不动守在木台西侧的亮星就是北极星，整座山谷的星轨，都在围着它轻轻旋转。"
     }
   }

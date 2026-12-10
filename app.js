@@ -60,6 +60,8 @@
   ];
 
   const PHOTO_KEYS = ['night_v3_02', 'blue_v3_01', 'trail_v3_04', 'trails_122813'];
+  const CTX_STORAGE_KEY = 'st_xiaoxing_ctx_v1';
+  const MAX_HISTORY_ITEMS = 24; // Full 12-turn multi-turn memory window
 
   const state = {
     sheet: 'vr',           // 'vr' | 'dome' | 'film' | 'window'
@@ -102,6 +104,7 @@
     agentBusy: false,
     agentMood: 'idle',
     agentHistory: [],
+    lastTopic: '',
     stationSub: 'merch',
     merchChannel: '现场自提',
     homestayUnlocked: false,
@@ -1531,6 +1534,50 @@
     if (modal) modal.hidden = false;
   }
 
+  function saveAgentContext() {
+    try {
+      const payload = {
+        history: state.agentHistory.slice(-MAX_HISTORY_ITEMS),
+        persona: state.agentPersona,
+        selectedStarId: state.selectedStarId,
+        lastTopic: state.lastTopic || ''
+      };
+      sessionStorage.setItem(CTX_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function restoreAgentContext() {
+    try {
+      const raw = sessionStorage.getItem(CTX_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.history)) {
+        state.agentHistory = parsed.history
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+          .slice(-MAX_HISTORY_ITEMS);
+      }
+      if (parsed && (parsed.persona === 'visitor' || parsed.persona === 'kids')) {
+        state.agentPersona = parsed.persona;
+      }
+      if (parsed && typeof parsed.selectedStarId === 'string' && SE.stars.some((s) => s.id === parsed.selectedStarId)) {
+        state.selectedStarId = parsed.selectedStarId;
+      }
+      if (parsed && typeof parsed.lastTopic === 'string') {
+        state.lastTopic = parsed.lastTopic;
+      }
+    } catch (_) {}
+  }
+
+  function clearAgentContext() {
+    state.agentHistory = [];
+    state.lastTopic = '';
+    try { sessionStorage.removeItem(CTX_STORAGE_KEY); } catch (_) {}
+    const box = document.getElementById('agent-messages');
+    if (box) box.innerHTML = '';
+    const chips = document.getElementById('agent-chips');
+    if (chips) chips.hidden = false;
+  }
+
   function buildTelemetry() {
     const now = new Date();
     const sh = SE.shanghai(now);
@@ -1550,7 +1597,8 @@
       blackout: state.blackout,
       nightVision: state.nightVision,
       homestayUnlocked: state.homestayUnlocked,
-      homestayCode: state.homestayCode
+      homestayCode: state.homestayCode,
+      turnCount: Math.floor(state.agentHistory.length / 2) + 1
     };
   }
 
@@ -1566,9 +1614,41 @@
     });
   }
 
+  function buildCueNode(rawCue) {
+    const clean = (rawCue || '').trim();
+    if (!clean) return null;
+    const cue = document.createElement('div');
+    cue.className = 'amsg-cue';
+    const dot = document.createElement('span');
+    dot.className = 'cue-dot';
+    const txt = document.createElement('span');
+    txt.textContent = clean.replace(/^[✦⚡◎◆]\s*/, '');
+    cue.appendChild(dot);
+    cue.appendChild(txt);
+    return cue;
+  }
+
+  function buildFollowupsNode(followups) {
+    if (!Array.isArray(followups) || !followups.length) return null;
+    const frow = document.createElement('div');
+    frow.className = 'amsg-followups';
+    followups.slice(0, 2).forEach((fq) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'afollow-btn';
+      b.textContent = `${fq} ›`;
+      b.addEventListener('click', () => {
+        unlockAgentAudio();
+        askXiaoXing(fq);
+      });
+      frow.appendChild(b);
+    });
+    return frow;
+  }
+
   function appendAgentMessage(role, text, opts = {}) {
     const box = document.getElementById('agent-messages');
-    if (!box) return;
+    if (!box) return null;
 
     // Collapse the 3-pill starter strip as soon as the user begins conversing (zero stacked buttons!)
     if (role === 'user') {
@@ -1579,18 +1659,9 @@
     const wrap = document.createElement('div');
     wrap.className = `amsg ${role}`;
 
-    // Single whisper-thin champagne-gold action cue (replaces multi-line engineering trace box)
-    const rawCue = (opts.statusCue || opts.actionLabel || '').trim();
-    if (role === 'assistant' && rawCue) {
-      const cue = document.createElement('div');
-      cue.className = 'amsg-cue';
-      const dot = document.createElement('span');
-      dot.className = 'cue-dot';
-      const txt = document.createElement('span');
-      txt.textContent = rawCue.replace(/^[✦⚡◎◆]\s*/, '');
-      cue.appendChild(dot);
-      cue.appendChild(txt);
-      wrap.appendChild(cue);
+    if (role === 'assistant') {
+      const cueNode = buildCueNode(opts.statusCue || opts.actionLabel);
+      if (cueNode) wrap.appendChild(cueNode);
     }
 
     const bubble = document.createElement('div');
@@ -1599,25 +1670,35 @@
     wrap.appendChild(bubble);
 
     if (role === 'assistant' && Array.isArray(opts.followups) && opts.followups.length) {
-      // Remove stale followup chips from earlier assistant replies so only the latest 2 actions stay crisp
       box.querySelectorAll('.amsg-followups').forEach((old) => old.remove());
-      const frow = document.createElement('div');
-      frow.className = 'amsg-followups';
-      opts.followups.slice(0, 2).forEach((fq) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'afollow-btn';
-        b.textContent = `${fq} ›`;
-        b.addEventListener('click', () => {
-          unlockAgentAudio();
-          askXiaoXing(fq);
-        });
-        frow.appendChild(b);
-      });
-      wrap.appendChild(frow);
+      const frow = buildFollowupsNode(opts.followups);
+      if (frow) wrap.appendChild(frow);
     }
 
     box.appendChild(wrap);
+    if (!opts.silentScroll) scrollAgentToBottom();
+    return wrap;
+  }
+
+  function settlePendingMessage(wrap, text, opts = {}) {
+    const box = document.getElementById('agent-messages');
+    if (!wrap || !wrap.parentNode) {
+      appendAgentMessage('assistant', text, opts);
+      return;
+    }
+    wrap.classList.remove('is-pending');
+    wrap.classList.add('is-settled');
+
+    const bubble = wrap.querySelector('.amsg-bubble');
+    const cueNode = buildCueNode(opts.statusCue || opts.actionLabel);
+    if (cueNode && bubble) wrap.insertBefore(cueNode, bubble);
+    if (bubble) bubble.textContent = text;
+
+    if (Array.isArray(opts.followups) && opts.followups.length) {
+      if (box) box.querySelectorAll('.amsg-followups').forEach((old) => old.remove());
+      const frow = buildFollowupsNode(opts.followups);
+      if (frow) wrap.appendChild(frow);
+    }
     scrollAgentToBottom();
   }
 
@@ -1772,35 +1853,79 @@
     if (sendBtn) sendBtn.disabled = true;
     setAgentMood('thinking');
     dismissHint();
-    appendAgentMessage('user', text);
-    state.agentHistory.push({ role: 'user', text });
 
+    // Snapshot full prior 12-turn (24-item) memory BEFORE pushing current user turn (avoids duplicate trailing user msg!)
+    const priorHistory = state.agentHistory.slice(-MAX_HISTORY_ITEMS);
+    appendAgentMessage('user', text);
+    state.agentHistory.push({ role: 'user', text, ts: Date.now() });
+    if (state.agentHistory.length > MAX_HISTORY_ITEMS) {
+      state.agentHistory = state.agentHistory.slice(-MAX_HISTORY_ITEMS);
+    }
+    saveAgentContext();
+
+    // Instant gentle breathing thinking bubble — replaced seamlessly in-place at 0ms when reply arrives!
     const box = document.getElementById('agent-messages');
-    const thinking = document.createElement('div');
-    thinking.className = 'amsg assistant';
-    thinking.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在抬头看星空 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
-    box.appendChild(thinking);
+    const pendingWrap = document.createElement('div');
+    pendingWrap.className = 'amsg assistant is-pending';
+    pendingWrap.innerHTML = '<div class="amsg-bubble"><span class="amsg-thinking">小星正在想 <span class="think-dots"><i></i><i></i><i></i></span></span></div>';
+    if (box) box.appendChild(pendingWrap);
     scrollAgentToBottom();
 
     try {
       const telemetry = buildTelemetry();
-      const res = await Agent.ask(text, telemetry, state.agentHistory, state.agentPersona);
-      thinking.remove();
+      const res = await Agent.ask(text, telemetry, priorHistory, state.agentPersona);
 
       const nextMood = res.mood || (res.action && res.action !== 'none' ? 'casting' : 'happy');
       setAgentMood(nextMood, nextMood === 'casting' ? 3800 : 2600);
 
-      appendAgentMessage('assistant', res.reply, {
+      settlePendingMessage(pendingWrap, res.reply, {
         statusCue: res.statusCue,
         actionLabel: res.actionLabel,
         followups: res.followups
       });
-      state.agentHistory.push({ role: 'assistant', text: res.reply });
 
+      const resolvedStar = res.starId ? SE.stars.find((s) => s.id === res.starId) : null;
+      const actionMeta = res.actionMeta && typeof res.actionMeta === 'object'
+        ? {
+            action: res.actionMeta.action || res.action || 'none',
+            starId: res.actionMeta.starId || res.starId || '',
+            starName: res.actionMeta.starName || (resolvedStar ? resolvedStar.name : ''),
+            statusCue: res.actionMeta.statusCue || res.statusCue || res.actionLabel || '',
+            topic: res.actionMeta.topic || res.intent || '',
+            blackout: Boolean(state.blackout || res.action === 'cinematic_tour' || res.action === 'blackout_star' || res.action === 'weather_plan')
+          }
+        : {
+            action: res.action || 'none',
+            starId: res.starId || '',
+            starName: resolvedStar ? resolvedStar.name : '',
+            statusCue: res.statusCue || res.actionLabel || '',
+            topic: res.intent || '',
+            blackout: Boolean(state.blackout || res.action === 'cinematic_tour' || res.action === 'blackout_star' || res.action === 'weather_plan')
+          };
+      if (actionMeta.topic) state.lastTopic = actionMeta.topic;
+      if (actionMeta.starId && SE.stars.some((s) => s.id === actionMeta.starId)) {
+        state.selectedStarId = actionMeta.starId;
+      }
+
+      state.agentHistory.push({
+        role: 'assistant',
+        text: res.reply,
+        statusCue: res.statusCue || '',
+        followups: Array.isArray(res.followups) ? res.followups.slice(0, 2) : [],
+        actionMeta,
+        ts: Date.now()
+      });
+      if (state.agentHistory.length > MAX_HISTORY_ITEMS) {
+        state.agentHistory = state.agentHistory.slice(-MAX_HISTORY_ITEMS);
+      }
+      saveAgentContext();
+
+      // Immediate 0ms voice playback + .is-speaking 3-bar champagne-gold soundwave!
       if (state.agentVoice) {
         playAgentVoice({ clipId: res.voiceClip || '', text: res.reply });
       }
 
+      // Only trigger spatial/sheet actions when explicitly requested (res.action === 'none' stays seamlessly in chat!)
       if (res.action && res.action !== 'none') {
         if (res.action.startsWith('open_')) {
           cancelPendingSheetAction();
@@ -1817,9 +1942,8 @@
         }
       }
     } catch (_) {
-      thinking.remove();
       setAgentMood('idle');
-      appendAgentMessage('assistant', '山谷夜风轻吹，我还在 791 米木台上陪着你，随时可以继续问我。');
+      settlePendingMessage(pendingWrap, '山谷夜风轻吹，我还在 791 米木台上陪着你，随时可以继续问我。');
     } finally {
       state.agentBusy = false;
       if (sendBtn) sendBtn.disabled = false;
@@ -1827,7 +1951,10 @@
   }
 
   function openAgentDock(forceKids, suppressWelcomeVoice) {
-    if (forceKids) state.agentPersona = 'kids';
+    if (forceKids) {
+      state.agentPersona = 'kids';
+      saveAgentContext();
+    }
     openSheet('vr');
     dismissHint();
     hideFocusCard();
@@ -1842,13 +1969,26 @@
 
     const box = document.getElementById('agent-messages');
     if (box && box.children.length === 0) {
-      const tel = buildTelemetry();
-      const greet = state.agentPersona === 'kids'
-        ? '小朋友你好呀，我是住在山顶的小星✨ 要不要一起关灯找今晚最亮的星？'
-        : `你好呀，我是守在 791 米观星台的小星。今晚是${tel.moon.phaseName}，要不要为你熄灯看星？`;
-      appendAgentMessage('assistant', greet);
-      if (!suppressWelcomeVoice && state.agentVoice) {
-        playAgentVoice({ clipId: 'welcome', text: greet });
+      if (state.agentHistory.length > 0) {
+        // Re-hydrate persisted sessionStorage multi-turn history cleanly (zero amnesia across tabs/reloads!)
+        const lastAssistantIdx = state.agentHistory.map((m) => m.role).lastIndexOf('assistant');
+        state.agentHistory.forEach((m, idx) => {
+          appendAgentMessage(m.role, m.text, {
+            statusCue: m.statusCue || (m.actionMeta && m.actionMeta.statusCue) || '',
+            followups: idx === lastAssistantIdx ? (m.followups || []) : [],
+            silentScroll: true
+          });
+        });
+        scrollAgentToBottom();
+      } else {
+        const tel = buildTelemetry();
+        const greet = state.agentPersona === 'kids'
+          ? '小朋友你好呀，我是住在山顶的小星✨ 要不要一起关灯找今晚最亮的星？'
+          : `你好呀，我是守在 791 米观星台的小星。今晚是${tel.moon.phaseName}，要不要为你熄灯看星？`;
+        appendAgentMessage('assistant', greet);
+        if (!suppressWelcomeVoice && state.agentVoice) {
+          playAgentVoice({ clipId: 'welcome', text: greet });
+        }
       }
     }
   }
@@ -2188,7 +2328,7 @@
     // V5 Living 小星 Companion Dock & Hidden Stage Engine Config Bindings
     document.getElementById('btn-open-agent').addEventListener('click', () => {
       const box = document.getElementById('agent-messages');
-      const willPlayWelcomeNow = Boolean(box && box.children.length === 0 && state.agentVoice);
+      const willPlayWelcomeNow = Boolean(box && box.children.length === 0 && state.agentHistory.length === 0 && state.agentVoice);
       if (!willPlayWelcomeNow) unlockAgentAudio();
       openAgentDock();
     });
@@ -2477,6 +2617,7 @@
     const initW = computeTargetWeights();
     state.curWDay = initW.day; state.curWBlue = initW.blue; state.curWNight = initW.night; state.curNV = initNV ? 1 : 0;
 
+    restoreAgentContext();
     syncLightLabels();
     syncVoiceUI();
     setNightVision(initNV);
@@ -2496,6 +2637,7 @@
       openAgentDock, closeAgentDock, askXiaoXing, openStationSub,
       runCinematicTour, cancelCinematicTour, exportFilmCard,
       openHiddenStageModal, playAgentVoice, stopAgentVoice,
+      saveAgentContext, restoreAgentContext, clearAgentContext,
       gauge: SE.gauge, moonInfo: SE.moonInfo
     };
 
